@@ -1,7 +1,7 @@
 """Module with Voting dApp constants."""
 
-# None until the application is deployed to the network
-VOTING_APP_ID = None
+# mainnet: the TEST app (2026-12-09); the real DAO app will be a new one
+VOTING_APP_ID = 3807180709
 VOTING_APP_ID_TESTNET = 777468304
 
 PERMISSION_APP_ID = 3647489997
