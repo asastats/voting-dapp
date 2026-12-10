@@ -12,6 +12,8 @@ def connection(mocker):
     """Mock the connection; return its client, app ID and admin parameters."""
     returned = (mocker.MagicMock(), 505, {"sender": "ADMIN"})
     mocker.patch("dapp.sessions._connection", return_value=returned)
+    mocker.patch("dapp.sessions._reader", return_value=returned[:2])
+    mocker.patch("dapp.sessions.missing_balance", return_value=0)
     return returned
 
 
@@ -71,6 +73,13 @@ class TestSessionsHelpers:
         mocked_id.assert_called_once_with(network="mainnet")
         mocked_parameters.assert_called_once_with(env, network="mainnet")
 
+    def test_sessions_reader_needs_no_key(self, mocker):
+        mocker.patch("dapp.sessions.environment_variables")
+        mocked_client = mocker.patch("dapp.sessions.algod_client")
+        mocked_parameters = mocker.patch("dapp.sessions.admin_parameters")
+        assert sessions._reader("testnet") == (mocked_client.return_value, 777468304)
+        mocked_parameters.assert_not_called()
+
     @pytest.mark.parametrize("network,same", [("testnet", False), ("mainnet", True)])
     def test_sessions_holdings(self, mocker, network, same):
         env = mocker.patch("dapp.sessions.environment_variables").return_value
@@ -112,6 +121,15 @@ class TestSessionsCommands:
         mocked_create.assert_called_once_with(
             *connection, 10, 20, 30, sessions.sha256_of_file(proposal), quorum=7
         )
+
+    def test_sessions_create_refuses_without_algo_for_every_ballot(
+        self, mocker, connection, tmp_path
+    ):
+        mocker.patch("dapp.sessions.missing_balance", return_value=3_500_000)
+        mocked_create = mocker.patch("dapp.sessions.create_session")
+        with pytest.raises(ValueError, match="send 3.5 ALGO to "):
+            sessions.create("testnet", tmp_path / "proposal.md", 10, 20, 30)
+        mocked_create.assert_not_called()
 
     def test_sessions_final_writes_only_the_differences(
         self, mocker, ended, connection, final_file

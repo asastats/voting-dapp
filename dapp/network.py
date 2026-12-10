@@ -5,9 +5,15 @@ import base64
 from algosdk import transaction
 from algosdk.atomic_transaction_composer import AtomicTransactionComposer
 from algosdk.encoding import decode_address, encode_address
-from algosdk.error import AlgodHTTPError, IndexerHTTPError
+from algosdk.error import AlgodHTTPError
+from algosdk.logic import get_application_address
 
-from .configuration import FINAL_SEATS_PER_CALL, NOT_VOTED
+from .configuration import (
+    BALLOT_LAYOUT,
+    FINAL_SEATS_PER_CALL,
+    NOT_VOTED,
+    SESSION_LAYOUT,
+)
 from .helpers import (
     app_schemas,
     ballot_box_name,
@@ -369,6 +375,48 @@ def permission_votes(client, permission_id, address):
     return int.from_bytes(base64.b64decode(value[:12])[:8], "big")
 
 
+def missing_balance(client, app_id, permission_id):
+    """Return the microAlgos the app's account lacks for one more session, 0 if none.
+
+    Counts the session's box and a ballot box for every seat with votes.
+
+    :param client: Algorand Node client instance
+    :type client: :class:`AlgodClient`
+    :param app_id: Voting dApp identifier
+    :type app_id: int
+    :param permission_id: Permission dApp identifier
+    :type permission_id: int
+    :var seats: number of seats with votes
+    :type seats: int
+    :return: int
+    """
+    names = (
+        base64.b64decode(box["name"])
+        for box in client.application_boxes(permission_id).get("boxes", [])
+    )
+    seats = sum(
+        1
+        for name in names
+        if len(name) == 32
+        and permission_votes(client, permission_id, encode_address(name))
+    )
+    account = client.account_info(get_application_address(app_id))
+    needed = box_balance(9, SESSION_LAYOUT) + seats * box_balance(41, BALLOT_LAYOUT)
+    return max(0, needed - (account["amount"] - account["min-balance"]))
+
+
+def box_balance(name_size, layout):
+    """Return the minimum balance in microAlgos one box adds.
+
+    :param name_size: length of the box name
+    :type name_size: int
+    :param layout: field name and size pairs of the box value
+    :type layout: tuple
+    :return: int
+    """
+    return 2_500 + 400 * (name_size + sum(size for _, size in layout))
+
+
 # # HOLDINGS ROUNDS
 def block_timestamp(indexer, block):
     """Return the timestamp of `block`.
@@ -425,16 +473,14 @@ def holdings_rounds(session, voting_indexer, holdings_indexer, latest_round, sam
     :type same: bool
     :return: two-tuple
     """
+    confirmed = voting_indexer.health()["round"]
     rounds = []
     for block in (session["start_round"], session["end_round"]):
-        try:
-            timestamp = block_timestamp(voting_indexer, block)
-        except IndexerHTTPError:  # not confirmed yet
+        if block > confirmed:
             rounds.append(None)
-            continue
-        rounds.append(
-            block
-            if same
-            else round_at_timestamp(holdings_indexer, timestamp, latest_round)
-        )
+        elif same:
+            rounds.append(block)
+        else:
+            timestamp = block_timestamp(voting_indexer, block)
+            rounds.append(round_at_timestamp(holdings_indexer, timestamp, latest_round))
     return tuple(rounds)

@@ -453,7 +453,7 @@ class TestIntegrationTally:
         deployment.vote(second, session_id, 1)
         deployment.vote(first, session_id, 0)  # changed: only the last vote counts
         _set_votes(deployment, second, 7)  # after its vote: noted, not a problem
-        _advance_to(algod, deployment.admin, seal_round)
+        _advance_to(algod, deployment.admin, seal_round - 3)
         _wait_for_indexer(indexer, algod.status()["last-round"])
 
         # localnet holds its own "holdings", so the rounds map onto themselves
@@ -471,10 +471,14 @@ class TestIntegrationTally:
                     "start_round": start,
                     "end_round": end,
                     "asset_id": 393537671,
+                    # localnet has no ASASTATS, so all of it is outside the wallet
                     "seats": {
-                        first.address: {"total": 4 * MICRO, "venues": {}},
-                        second.address: {"total": 9 * MICRO, "venues": {}},
-                        third.address: {"total": 2 * MICRO, "venues": {}},
+                        seat.address: {
+                            "total": amount * MICRO,
+                            "minimum_round": start,
+                            "venues": {"lp 1": amount * MICRO},
+                        }
+                        for seat, amount in ((first, 4), (second, 9), (third, 2))
                     },
                 }
             )
@@ -486,6 +490,7 @@ class TestIntegrationTally:
             session_id,
             {first.address: 4 * MICRO, second.address: 9 * MICRO},
         )
+        _advance_to(algod, deployment.admin, seal_round)
         seal_final(
             algod, app_id, deployment.parameters, session_id, sha256_of_file(final_file)
         )
@@ -505,7 +510,9 @@ class TestIntegrationTally:
         assert report["voters"] == 2
         assert (report["status"], report["winner"]) == (2, 0)
         assert report["notes"] == [
-            f"{second.address}: votes_of was 3 at its vote, 7 now"
+            f"{second.address}: votes_of was 3 at its vote, 7 now",
+            "2 voters hold ASASTATS outside the wallet; those amounts come from the "
+            "final file and were NOT checked",
         ]
         assert capsys.readouterr().out.endswith("Everything agrees\n")
 

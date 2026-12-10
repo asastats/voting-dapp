@@ -159,6 +159,19 @@ def error_message(app_id, exception):
     )
 
 
+def program_bytes(contract_json):
+    """Return the approval and clear programs compiled into the ARC-56 file.
+
+    :param contract_json: ARC-56 smart contract specification
+    :type contract_json: dict
+    :return: two-tuple
+    """
+    return tuple(
+        base64.b64decode(contract_json["byteCode"][name])
+        for name in ("approval", "clear")
+    )
+
+
 def load_contract():
     """Load from disk and return the Voting dApp ABI contract object.
 

@@ -348,6 +348,16 @@ class TestVotingDAppSetFinal:
         with pytest.raises(AssertionError, match="Voting has not ended"):
             _set_final(contract, voting, {seats[0]: 1})
 
+    def test_voting_dapp_set_final_fails_in_the_end_round(
+        self, context, contract, seats, voting
+    ):
+        """A vote after a write would leave its weight in the totals twice."""
+        with _as(context, seats[0]):
+            contract.vote(voting, UInt64(0))
+        context.ledger.patch_global_fields(round=END_ROUND)
+        with pytest.raises(AssertionError, match="Voting has not ended"):
+            _set_final(contract, voting, {seats[0]: 1})
+
     def test_voting_dapp_set_final_fails_for_different_lengths(
         self, contract, seats, ended
     ):

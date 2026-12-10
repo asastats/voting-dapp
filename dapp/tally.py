@@ -22,9 +22,13 @@ from .configuration import (
 )
 from .deploy import algod_client, indexer_client
 from .helpers import (
+    ARTIFACTS,
+    DAPP_NAME,
     environment_variables,
     permission_dapp_id,
+    program_bytes,
     read_final,
+    read_json,
     sha256_of_file,
     voting_dapp_id,
 )
@@ -34,8 +38,13 @@ from .network import (
     session_ballots,
     session_values,
 )
+from .wallets import check_wallets
 
 VOTED_SELECTOR = checksum(b"Voted(uint64,address,uint8,uint64)")[:4]
+FINALIZED_SELECTOR = checksum(b"Finalized(uint64,uint8,uint8,uint64)")[:4]
+RETURN_PREFIX = bytes.fromhex("151f7c75")  # ARC-4: an ABI method's return value
+SET_FINAL_SELECTOR = checksum(b"set_final(uint64,address[],uint64[])void")[:4]
+UPDATES = ("update", "delete")
 
 
 # # EVENTS
@@ -95,21 +104,128 @@ def voted_events(indexer, app_id, min_round, max_round):
     :type next_page: str
     :return: list
     """
-    events, next_page = [], None
+    return [
+        event
+        for transaction in _transactions(
+            indexer, app_id, min_round=min_round, max_round=max_round
+        )
+        for event in _events_in_transaction(transaction, app_id, transaction)
+    ]
+
+
+# # HISTORY
+def _transactions(indexer, app_id, **kwargs):
+    """Yield the top-level transactions calling the dApp, in chain order.
+
+    :param indexer: Algorand Indexer client instance
+    :type indexer: :class:`IndexerClient`
+    :param app_id: Voting dApp identifier
+    :type app_id: int
+    :yield: dict
+    """
+    next_page = None
     while True:
         response = indexer.search_transactions(
-            application_id=app_id,
-            min_round=min_round,
-            max_round=max_round,
-            limit=1000,
-            next_page=next_page,
+            application_id=app_id, limit=1000, next_page=next_page, **kwargs
         )
-        for transaction in response.get("transactions", []):
-            events.extend(_events_in_transaction(transaction, app_id, transaction))
-
+        yield from response.get("transactions", [])
         next_page = response.get("next-token")
         if not next_page or not response.get("transactions"):
-            return events
+            return
+
+
+def _calls_in_transaction(transaction, app_id, root):
+    """Yield the calls of the dApp in `transaction`, inner ones included.
+
+    :param transaction: indexer transaction
+    :type transaction: dict
+    :param app_id: Voting dApp identifier
+    :type app_id: int
+    :param root: top-level transaction carrying round and identifier
+    :type root: dict
+    :yield: dict
+    """
+    call = transaction.get("application-transaction", {})
+    if call.get("application-id") == app_id:
+        yield {
+            "round": root.get("confirmed-round"),
+            "txid": root.get("id"),
+            "on_completion": call.get("on-completion"),
+            "args": [base64.b64decode(arg) for arg in call.get("application-args", [])],
+            "logs": [base64.b64decode(log) for log in transaction.get("logs", [])],
+        }
+    for inner in transaction.get("inner-txns", []):
+        yield from _calls_in_transaction(inner, app_id, root)
+
+
+def app_history(indexer, app_id):
+    """Return every call of the dApp since it was created, in chain order.
+
+    :param indexer: Algorand Indexer client instance
+    :type indexer: :class:`IndexerClient`
+    :param app_id: Voting dApp identifier
+    :type app_id: int
+    :return: list
+    """
+    return [
+        call
+        for transaction in _transactions(indexer, app_id)
+        for call in _calls_in_transaction(transaction, app_id, transaction)
+    ]
+
+
+def _check_history(session_id, session, history, problems, notes):
+    """Check for program updates in the session's lifetime and for late amounts.
+
+    :param session_id: voting session identifier
+    :type session_id: int
+    :param session: decoded session box
+    :type session: dict
+    :param history: every call of the dApp, see :func:`app_history`
+    :type history: list
+    :param problems: collection the problems are appended to
+    :type problems: list
+    :param notes: collection the notes are appended to
+    :type notes: list
+    :var created: round the session was created in
+    :type created: int
+    :var finalized: round its result was recorded in
+    :type finalized: int
+    """
+    identifier = session_id.to_bytes(8, "big")
+
+    def rounds(condition):
+        return [call["round"] for call in history if condition(call)]
+
+    created = min(rounds(lambda c: RETURN_PREFIX + identifier in c["logs"]), default=0)
+    finalized = max(
+        rounds(
+            lambda c: any(
+                log.startswith(FINALIZED_SELECTOR + identifier) for log in c["logs"]
+            )
+        ),
+        default=None,
+    )
+    if not created:
+        problems.append("The call that created the session was not found")
+
+    for call in history:
+        if call["on_completion"] in UPDATES and call["round"] >= created:
+            text = f"The app's program was changed in round {call['round']} "
+            if finalized is not None and call["round"] > finalized:
+                notes.append(f"{text}({call['txid']}), after the result")
+            else:
+                problems.append(f"{text}({call['txid']}), during the session")
+
+    written = rounds(
+        lambda c: c["args"][:2] == [SET_FINAL_SELECTOR, identifier]
+        and c["on_completion"] == "noop"
+    )
+    if written and max(written) >= session["seal_round"]:
+        problems.append(
+            f"Amounts were written in round {max(written)}, after the review ended in "
+            f"round {session['seal_round']}"
+        )
 
 
 # # TALLY
@@ -221,7 +337,7 @@ def _check_weights(session, ballots, final, problems, notes):
 
     if final is None:
         if session["status"] != STATUS_OPEN:
-            notes.append(
+            problems.append(
                 "No final file given, so the weights were not checked against it"
             )
         return totals
@@ -241,11 +357,25 @@ def _check_weights(session, ballots, final, problems, notes):
             notes.append(f"{seat}: final amount not written yet")
         elif box["eligible"] != amount:
             problems.append(f"{seat}: box amount {box['eligible']}, file {amount}")
+    problems.extend(final["wallet_problems"])
+    if final["elsewhere"]:
+        notes.append(
+            f"{len(final['elsewhere'])} voters hold ASASTATS outside the wallet; those "
+            "amounts come from the final file and were NOT checked"
+        )
     return totals
 
 
 def tally_session(
-    session_id, session, ballots, final, events, votes_now, current_round
+    session_id,
+    session,
+    ballots,
+    final,
+    events,
+    votes_now,
+    current_round,
+    history,
+    same_program,
 ):
     """Recompute a session from public data and return what agrees and what doesn't.
 
@@ -264,11 +394,19 @@ def tally_session(
     :type votes_now: dict
     :param current_round: latest round of the network
     :type current_round: int
+    :param history: every call of the dApp, see :func:`app_history`
+    :type history: list
+    :param same_program: whether the app runs this repository's program
+    :type same_program: bool
     :return: dict
     """
     problems, notes = [], []
     if session is None:
         return {"problems": ["There is no such session"], "notes": notes}
+
+    if not same_program:
+        problems.append("The app's program differs from this repository's")
+    _check_history(session_id, session, history, problems, notes)
 
     proposal_hash = final.pop("proposal_hash", None) if final else None
     if proposal_hash not in (None, session["proposal_hash"]):
@@ -328,6 +466,22 @@ def tally_session(
 
 
 # # COMMAND
+def _runs_this_program(client, app_id):
+    """Return True if the app's programs are those compiled into the ARC-56 file.
+
+    :param client: Algorand Node client instance
+    :type client: :class:`AlgodClient`
+    :param app_id: Voting dApp identifier
+    :type app_id: int
+    :return: Boolean
+    """
+    params = client.application_info(app_id)["params"]
+    return program_bytes(read_json(ARTIFACTS / f"{DAPP_NAME}.arc56.json")) == tuple(
+        base64.b64decode(params[f"{name}-program"])
+        for name in ("approval", "clear-state")
+    )
+
+
 def tally(network, session_id, final=None, proposal=None, clients=None):
     """Tally the session on `network`, print the report and return it.
 
@@ -357,7 +511,7 @@ def tally(network, session_id, final=None, proposal=None, clients=None):
 
     session = session_values(algod, app_id, session_id)
     checked = {"proposal_hash": sha256_of_file(proposal).hex() if proposal else None}
-    ballots, events, votes_now = {}, [], {}
+    ballots, events, votes_now, history, same_program = {}, [], {}, [], True
     if session is not None:
         ballots = session_ballots(algod, app_id, session_id)
         events = voted_events(
@@ -366,8 +520,13 @@ def tally(network, session_id, final=None, proposal=None, clients=None):
         votes_now = {
             seat: permission_votes(algod, permission_id, seat) for seat in ballots
         }
+        history = app_history(indexer, app_id)
+        same_program = _runs_this_program(algod, app_id)
         if final:
             start, end, amounts = read_final(final)
+            wallet_problems, elsewhere = check_wallets(
+                read_json(final), holdings_indexer, ballots
+            )
             checked.update(
                 {
                     "file_rounds": (start, end),
@@ -380,6 +539,8 @@ def tally(network, session_id, final=None, proposal=None, clients=None):
                     ),
                     "hash": sha256_of_file(final).hex(),
                     "amounts": amounts,
+                    "wallet_problems": wallet_problems,
+                    "elsewhere": elsewhere,
                 }
             )
 
@@ -391,6 +552,8 @@ def tally(network, session_id, final=None, proposal=None, clients=None):
         events,
         votes_now,
         algod.status()["last-round"],
+        history,
+        same_program,
     )
     _print_report(session_id, report)
     return report

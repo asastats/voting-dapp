@@ -85,6 +85,8 @@ def _final(**kwargs):
         "hash": "aa" * 32,
         "amounts": {SEAT1: 4 * MICRO, SEAT2: 9 * MICRO, SEAT3: 2 * MICRO},
         "proposal_hash": None,
+        "wallet_problems": [],
+        "elsewhere": [],
     }
     final.update(kwargs)
     return final
@@ -99,7 +101,30 @@ def _events():
     ]
 
 
-def _run(session=None, ballots=None, final=None, events=None, votes=None, now=135):
+def _call(round_, on_completion="noop", args=(), logs=(), txid="C"):
+    return {
+        "round": round_,
+        "txid": txid,
+        "on_completion": on_completion,
+        "args": list(args),
+        "logs": list(logs),
+    }
+
+
+CREATED = _call(100, logs=[tally.RETURN_PREFIX + (1).to_bytes(8, "big")])
+FINALIZED = _call(140, logs=[tally.FINALIZED_SELECTOR + (1).to_bytes(8, "big")])
+
+
+def _run(
+    session=None,
+    ballots=None,
+    final=None,
+    events=None,
+    votes=None,
+    now=135,
+    history=None,
+    same_program=True,
+):
     return tally.tally_session(
         1,
         _session() if session is None else session,
@@ -108,6 +133,8 @@ def _run(session=None, ballots=None, final=None, events=None, votes=None, now=13
         _events() if events is None else events,
         {SEAT1: 10, SEAT2: 3} if votes is None else votes,
         now,
+        [CREATED] if history is None else history,
+        same_program,
     )
 
 
@@ -190,6 +217,53 @@ class TestTallyEvents:
         indexer.search_transactions.assert_called_once()
 
 
+class TestTallyHistory:
+    """Testing class for reading the dApp's calls and program."""
+
+    def test_tally_app_history_includes_inner_calls(self, mocker):
+        def call(app_id, **kwargs):
+            return {
+                "application-transaction": {
+                    "application-id": app_id,
+                    "on-completion": "noop",
+                    **kwargs,
+                }
+            }
+
+        inner = call(5, **{"on-completion": "update"})
+        indexer = mocker.MagicMock()
+        indexer.search_transactions.return_value = {
+            "transactions": [
+                {
+                    **call(5, **{"application-args": ["AQI="]}),
+                    "id": "A",
+                    "confirmed-round": 7,
+                    "logs": ["Aw=="],
+                },
+                {**call(9), "id": "B", "confirmed-round": 8, "inner-txns": [inner]},
+            ]
+        }
+        assert tally.app_history(indexer, 5) == [
+            _call(7, args=[b"\x01\x02"], logs=[b"\x03"], txid="A"),
+            _call(8, "update", txid="B"),
+        ]
+
+    @pytest.mark.parametrize(
+        "change", [None, "approval-program", "clear-state-program"]
+    )
+    def test_tally_runs_this_program(self, mocker, change):
+        params = {"approval-program": "YXBw", "clear-state-program": "Y2xl"}
+        if change:
+            params[change] = "eHh4"
+        mocker.patch(
+            "dapp.tally.read_json",
+            return_value={"byteCode": {"approval": "YXBw", "clear": "Y2xl"}},
+        )
+        client = mocker.MagicMock()
+        client.application_info.return_value = {"params": params}
+        assert tally._runs_this_program(client, 5) is (change is None)
+
+
 class TestTallyContractResult:
     """Testing class for :py:func:`dapp.tally.contract_result`."""
 
@@ -227,7 +301,7 @@ class TestTallySession:
         }
 
     def test_tally_session_for_missing_session(self):
-        assert tally.tally_session(1, None, {}, None, [], {}, 1) == {
+        assert tally.tally_session(1, None, {}, None, [], {}, 1, [], True) == {
             "problems": ["There is no such session"],
             "notes": [],
         }
@@ -263,9 +337,63 @@ class TestTallySession:
 
     def test_tally_session_without_final_file_once_sealed(self):
         report = _run(final={"proposal_hash": None})
-        assert report["problems"] == []
-        assert report["notes"][0] == (
+        assert report["problems"] == [
             "No final file given, so the weights were not checked against it"
+        ]
+
+    def test_tally_session_passes_on_the_wallet_check(self):
+        report = _run(final=_final(wallet_problems=["p"], elsewhere=[SEAT1]))
+        assert report["problems"] == ["p"]
+        assert report["notes"][0] == (
+            "1 voters hold ASASTATS outside the wallet; those amounts come from the "
+            "final file and were NOT checked"
+        )
+
+    def test_tally_session_checks_the_program(self):
+        assert _run(same_program=False)["problems"] == [
+            "The app's program differs from this repository's"
+        ]
+
+    @pytest.mark.parametrize("on_completion", ["update", "delete"])
+    @pytest.mark.parametrize(
+        "round_,problem,note",
+        [
+            (99, False, False),
+            (100, True, False),
+            (140, True, False),
+            (141, False, True),
+        ],
+    )
+    def test_tally_session_checks_for_updates(
+        self, on_completion, round_, problem, note
+    ):
+        changed = _call(round_, on_completion, txid="U")
+        report = _run(history=[CREATED, FINALIZED, changed])
+        text = f"The app's program was changed in round {round_} (U), "
+        assert (f"{text}during the session" in report["problems"]) is problem
+        assert (f"{text}after the result" in report["notes"]) is note
+
+    def test_tally_session_not_finalized_takes_any_later_update(self):
+        history = [CREATED, _call(999, "update")]
+        assert len(_run(history=history)["problems"]) == 1
+
+    def test_tally_session_without_the_creating_call(self):
+        assert _run(history=[])["problems"] == [
+            "The call that created the session was not found"
+        ]
+
+    @pytest.mark.parametrize("round_,late", [(129, False), (130, True)])
+    def test_tally_session_checks_for_late_amounts(self, round_, late):
+        other = [tally.SET_FINAL_SELECTOR, (2).to_bytes(8, "big")]
+        mine = [tally.SET_FINAL_SELECTOR, (1).to_bytes(8, "big"), b"seats"]
+        history = [CREATED, _call(round_, args=mine), _call(500, args=other)]
+        assert _run(history=history)["problems"] == (
+            [
+                "Amounts were written in round 130, after the review ended in round "
+                "130"
+            ]
+            if late
+            else []
         )
 
     def test_tally_session_checks_the_events(self):
@@ -367,6 +495,13 @@ class TestTallyCommand:
         mocker.patch("dapp.tally.session_values", return_value=session)
         mocker.patch("dapp.tally.session_ballots", return_value=_ballots())
         mocked_events = mocker.patch("dapp.tally.voted_events", return_value=["e"])
+        mocked_history = mocker.patch("dapp.tally.app_history", return_value=["h"])
+        mocked_program = mocker.patch(
+            "dapp.tally._runs_this_program", return_value=False
+        )
+        mocked_wallets = mocker.patch(
+            "dapp.tally.check_wallets", return_value=(["p"], ["s"])
+        )
         mocked_votes = mocker.patch("dapp.tally.permission_votes", side_effect=[10, 3])
         mocked_rounds = mocker.patch(
             "dapp.tally.holdings_rounds", return_value=(500, 900)
@@ -404,7 +539,13 @@ class TestTallyCommand:
             "rounds": (500, 900),
             "hash": tally.sha256_of_file(final_file).hex(),
             "amounts": {SEAT1: 4 * MICRO},
+            "wallet_problems": ["p"],
+            "elsewhere": ["s"],
         }
+        mocked_history.assert_called_once_with(indexer, 5)
+        mocked_program.assert_called_once_with(algod, 5)
+        mocked_wallets.assert_called_once_with(mocker.ANY, holdings, _ballots())
+        assert args[7:] == (["h"], False)
         assert args[5] == {SEAT1: 10, SEAT2: 3} and args[6] == 135
         assert capsys.readouterr().out == (
             "Session 1\nTotals [1], turnout 1, voters 1\nNOTE n\nEverything agrees\n"
@@ -416,6 +557,8 @@ class TestTallyCommand:
         mocker.patch("dapp.tally.session_values", return_value=_session(status=0))
         mocker.patch("dapp.tally.session_ballots", return_value={})
         mocker.patch("dapp.tally.voted_events", return_value=[])
+        mocker.patch("dapp.tally.app_history", return_value=[])
+        mocker.patch("dapp.tally._runs_this_program", return_value=True)
         mocked_tally = mocker.patch(
             "dapp.tally.tally_session", return_value={"problems": [], "notes": []}
         )

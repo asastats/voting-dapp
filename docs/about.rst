@@ -5,8 +5,8 @@ This repository contains code for the ASA Stats Voting dApp, the smart contract
 the `ASA Stats DAO governors <https://github.com/asastats/dao-discussion/discussions>`_
 vote with.
 
-The dApp is in development and isn't deployed yet. The counting rule described
-below is a working assumption until the DAO confirms it.
+The dApp is in testing, with test apps on mainnet and testnet. The counting rule
+described below is a working assumption until the DAO confirms it.
 
 Besides the smart contract code found in the `artifacts` directory, this repository
 contains the scripts for deploying the dApp and for running voting sessions.
@@ -26,7 +26,8 @@ Structure
     ├── helpers.py
     ├── network.py
     ├── sessions.py
-    └── tally.py
+    ├── tally.py
+    └── wallets.py
 
 
 Smart contract

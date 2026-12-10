@@ -7,6 +7,7 @@ import base64
 
 import pytest
 from algosdk.error import AlgodHTTPError, IndexerHTTPError
+from algosdk.logic import get_application_address
 
 from dapp import network
 
@@ -84,10 +85,13 @@ class TestNetworkCall:
 
 
 class _Indexer:
-    """Indexer stand-in: `timestamps` by round, unknown rounds not confirmed."""
+    """Indexer stand-in: `timestamps` by round, the highest is the latest."""
 
     def __init__(self, timestamps):
         self.timestamps, self.calls = timestamps, []
+
+    def health(self):
+        return {"round": max(self.timestamps)}
 
     def block_info(self, block):
         self.calls.append(block)
@@ -140,3 +144,38 @@ class TestNetworkHoldingsRounds:
             False,
         )
         assert returned == (20, None)
+
+    def test_network_holdings_rounds_raises_indexer_errors(self, mocker):
+        indexer = mocker.MagicMock()
+        indexer.health.return_value = {"round": 30}
+        indexer.block_info.side_effect = IndexerHTTPError("rate limited")
+        with pytest.raises(IndexerHTTPError, match="rate limited"):
+            network.holdings_rounds(
+                {"start_round": 20, "end_round": 30}, indexer, indexer, 100, False
+            )
+
+
+class TestNetworkMissingBalance:
+    """Testing class for :py:func:`dapp.network.missing_balance`."""
+
+    @pytest.mark.parametrize(
+        "spare,expected", [(84_500 + 2 * 29_300, 0), (84_500, 58_600), (0, 143_100)]
+    )
+    def test_network_missing_balance(self, mocker, spare, expected):
+        names = [bytes([index]) * 32 for index in range(3)] + [b"short"]
+        client = mocker.MagicMock()
+        client.application_boxes.return_value = {
+            "boxes": [{"name": base64.b64encode(name).decode()} for name in names]
+        }
+        client.account_info.return_value = {
+            "amount": 100_000 + spare,
+            "min-balance": 100_000,
+        }
+        mocked_votes = mocker.patch(
+            "dapp.network.permission_votes", side_effect=[5, 0, 1]
+        )
+
+        assert network.missing_balance(client, 5, 9) == expected
+
+        assert mocked_votes.call_count == 3
+        client.account_info.assert_called_once_with(get_application_address(5))

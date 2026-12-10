@@ -12,9 +12,9 @@ from .helpers import (
     ARTIFACTS,
     DAPP_NAME,
     admin_parameters,
-    compile_program,
     environment_variables,
     permission_dapp_id,
+    program_bytes,
     read_json,
 )
 from .network import create_app
@@ -69,10 +69,7 @@ def deploy_app(network="testnet"):
     app_id, genesis_hash = create_app(
         client,
         admin_parameters(env, network=network),
-        compile_program(
-            client, (ARTIFACTS / f"{DAPP_NAME}.approval.teal").read_bytes()
-        ),
-        compile_program(client, (ARTIFACTS / f"{DAPP_NAME}.clear.teal").read_bytes()),
+        *program_bytes(contract_json),
         contract_json,
         permission_dapp_id(network=network),
     )

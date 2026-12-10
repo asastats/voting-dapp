@@ -25,16 +25,12 @@ class TestDeploy:
         mocked_client.assert_called_once_with("token", "address")
 
     def test_deploy_deploy_app_records_app_id(self, mocker, tmp_path):
-        for name in ("approval.teal", "clear.teal"):
-            (tmp_path / f"VotingDApp.{name}").write_text(name)
-        (tmp_path / "VotingDApp.arc56.json").write_text('{"name": "VotingDApp"}')
+        specification = {"byteCode": {"approval": "YXBw", "clear": "Y2xl"}}
+        (tmp_path / "VotingDApp.arc56.json").write_text(json.dumps(specification))
         mocker.patch("dapp.deploy.ARTIFACTS", tmp_path)
         mocker.patch("dapp.deploy.environment_variables", return_value={})
         client = mocker.patch("dapp.deploy.algod_client").return_value
         parameters = mocker.patch("dapp.deploy.admin_parameters").return_value
-        mocker.patch(
-            "dapp.deploy.compile_program", side_effect=lambda _, source: source[:3]
-        )
         mocked_create = mocker.patch(
             "dapp.deploy.create_app", return_value=(505, "genesis")
         )
@@ -46,7 +42,7 @@ class TestDeploy:
             client, parameters, b"app", b"cle", mocker.ANY, 3647489997
         )
         assert json.loads((tmp_path / "VotingDApp.arc56.json").read_text()) == {
-            "name": "VotingDApp",
+            **specification,
             "networks": {"genesis": {"appID": 505}},
         }
 

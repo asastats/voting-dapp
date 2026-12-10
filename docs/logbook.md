@@ -261,3 +261,32 @@ to the last mainnet rounds whose blocks are not after those rounds' times (a
 binary search over `block_info`); on mainnet they are the session's own
 rounds. `sessions period` prints the engine command with them, `final` and
 `seal-final` refuse a file for other rounds, and the tally checks the same.
+
+---
+
+## Audit follow-up, off-chain (2026-12-10)
+
+The audit's findings that leave the contract alone; numbers are the audit's. The
+contract and the deployed apps are unchanged, so these are safe to use on a running
+session.
+
+- **`dapp/tally.py` (V2, V3).** It said "Everything agrees" about things it never
+  looked at. It now reports: a program other than the ARC-56 file's, an update or
+  delete of the app from the session's creation to its result, `set_final` in or after
+  the seal round, and a sealed session tallied without `--final` (was a note). The
+  creation is found by the method's return value in the logs, taking the earliest, so
+  a forged later log can only widen the window. An update after the result is a note:
+  a legitimate later update must not condemn every old session.
+- **`dapp/wallets.py` (V2).** The engine's `dao/checks.py` check, for the voters only.
+  ASASTATS in LPs and farms can't be recomputed from public data without the engine;
+  the tally says how many voters have some.
+- **`dapp/network.py` `holdings_rounds` (V9).** Any indexer error read as "not
+  confirmed yet". It asks for the latest round instead; the SDK's error carries no
+  status code to test for a 404.
+- **`missing_balance` (V4).** `sessions create` refuses unless the app's account can
+  pay for the session and a ballot of every seat with votes. It reads every Permission
+  dApp box, one after another, so `create` takes some seconds.
+- **`sessions show` and `period` (V10)** need no mnemonic. **`deploy.py`** deploys the
+  ARC-56 file's bytes rather than what a node compiled. **CI** compares that file too.
+- **`set_final`'s `>` (V11)** has a unit test: with `>=` a vote after a write in the end
+  round would leave the seat's weight in the totals twice.

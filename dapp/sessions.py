@@ -6,11 +6,14 @@ Run from the repository's root, e.g. ``python -m dapp.sessions show testnet 1``.
 import argparse
 import json
 
+from algosdk.logic import get_application_address
+
 from .configuration import HOLDINGS_NETWORK, NOT_VOTED, STATUS_NAMES
 from .deploy import algod_client, indexer_client
 from .helpers import (
     admin_parameters,
     environment_variables,
+    permission_dapp_id,
     read_final,
     sha256_of_file,
     voting_dapp_id,
@@ -19,11 +22,24 @@ from .network import (
     create_session,
     finalize,
     holdings_rounds,
+    missing_balance,
     seal_final,
     session_ballots,
     session_values,
     set_final,
 )
+
+
+def _reader(network):
+    """Return client and application ID for `network`; needs no key.
+
+    :param network: network to connect to (e.g., "testnet")
+    :type network: str
+    :return: two-tuple
+    """
+    return algod_client(environment_variables(), network), voting_dapp_id(
+        network=network
+    )
 
 
 def _connection(network):
@@ -33,11 +49,9 @@ def _connection(network):
     :type network: str
     :return: three-tuple
     """
-    env = environment_variables()
     return (
-        algod_client(env, network),
-        voting_dapp_id(network=network),
-        admin_parameters(env, network=network),
+        *_reader(network),
+        admin_parameters(environment_variables(), network=network),
     )
 
 
@@ -134,6 +148,13 @@ def create(network, proposal_file, start_round, end_round, seal_round, **kwargs)
     :return: int
     """
     client, app_id, parameters = _connection(network)
+    lacking = missing_balance(client, app_id, permission_dapp_id(network=network))
+    if lacking:
+        raise ValueError(
+            f"The app's account can't pay for every seat's ballot; send "
+            f"{lacking / 1_000_000} ALGO to {get_application_address(app_id)} first!"
+        )
+
     session_id = create_session(
         client,
         app_id,
@@ -206,7 +227,7 @@ def period(network, session_id, so_far=False):
     :type so_far: bool
     :return: two-tuple
     """
-    client, app_id, _ = _connection(network)
+    client, app_id = _reader(network)
     session = session_values(client, app_id, session_id)
     if session is None:
         raise ValueError("There is no such session!")
@@ -265,7 +286,7 @@ def show(network, session_id):
     :var session: session's values
     :type session: dict
     """
-    client, app_id, _ = _connection(network)
+    client, app_id = _reader(network)
     session = session_values(client, app_id, session_id)
     if session is None:
         print("There is no such session!")

@@ -45,6 +45,11 @@ jobs:
         run: |
           algokit compile py dapp/contract.py --out-dir check
           diff dapp/check/VotingDApp.approval.teal dapp/artifacts/VotingDApp.approval.teal
+          # the deployed-app ids under `networks` are the only allowed difference
+          for folder in check artifacts; do
+            jq -S 'del(.networks)' dapp/$folder/VotingDApp.arc56.json > $folder.json
+          done
+          diff check.json artifacts.json
 
       - name: Run Pytest
         run: |

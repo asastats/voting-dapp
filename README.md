@@ -5,8 +5,8 @@
 
 The smart contract and the admin scripts for on-chain voting of the ASA Stats DAO.
 
-Status: in development. Nothing is deployed; the counting rule below is a working
-assumption until the DAO confirms it.
+Status: in testing, with test apps on mainnet and testnet (`dapp/configuration.py`).
+The counting rule below is a working assumption until the DAO confirms it.
 
 ## How a vote is counted
 
@@ -121,7 +121,10 @@ last option) or `--no-abstain`, `--quorum` (micro-votes, default 0) and
 
 Anyone can tally a session independently from public data (algod, the indexers of
 the session's network and of mainnet, and the published files); it prints a
-`PROBLEM` line for anything that differs from the chain and exits with status 1:
+`PROBLEM` line for anything that differs from the chain and exits with status 1. It
+also reports a program changed during the session, amounts written after the review,
+and wallet balances that differ from the final file. ASASTATS held outside the wallet
+can't be checked this way; a `NOTE` says how many voters have some:
 
     python -m dapp.tally testnet 1 --final final.json --proposal proposal.md
 
