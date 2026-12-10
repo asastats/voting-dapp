@@ -63,7 +63,15 @@ def _call(client, app_id, parameters, method, args, boxes=(), **kwargs):
 
 # # APPLICATION
 def create_app(
-    client, parameters, approval_program, clear_program, contract_json, permission_id
+    client,
+    parameters,
+    approval_program,
+    clear_program,
+    contract_json,
+    permission_id,
+    sessions_before,
+    min_voting,
+    min_review,
 ):
     """Create the Voting dApp and return its identifier and the genesis hash.
 
@@ -79,6 +87,12 @@ def create_app(
     :type contract_json: dict
     :param permission_id: Permission dApp identifier the new application reads
     :type permission_id: int
+    :param sessions_before: number of sessions held in earlier applications
+    :type sessions_before: int
+    :param min_voting: fewest rounds from a session's start to its end
+    :type min_voting: int
+    :param min_review: fewest rounds from the last amount written to the seal
+    :type min_review: int
     :return: two-tuple
     """
     global_schema, local_schema = app_schemas(contract_json)
@@ -88,7 +102,7 @@ def create_app(
         0,
         parameters,
         "create_application",
-        [permission_id],
+        [permission_id, sessions_before, min_voting, min_review],
         sp=params,
         approval_program=approval_program,
         clear_program=clear_program,

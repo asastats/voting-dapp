@@ -47,6 +47,7 @@ PERMISSION_ARTIFACTS = Path(__file__).resolve().parent / "artifacts"
 PROPOSAL_HASH = b"\x01" * 32
 FINAL_HASH = b"\x02" * 32
 LOGIC_ERROR = "logic eval error"
+MIN_REVIEW = 2
 
 
 @pytest.fixture(scope="module")
@@ -102,6 +103,14 @@ def _advance_to(algod, account, target_round):
         )
 
 
+def _advance_past_review(deployment, session_id):
+    """Advance until the last final amounts written can be sealed."""
+    written = session_values(deployment.algod, deployment.app_id, session_id)
+    _advance_to(
+        deployment.algod, deployment.admin, written["written_round"] + MIN_REVIEW
+    )
+
+
 def _programs(algod, folder, name):
     return (
         compile_program(algod, (folder / f"{name}.approval.teal").read_bytes()),
@@ -143,6 +152,9 @@ class Deployment:
             *self.programs,
             read_json(ARTIFACTS / f"{DAPP_NAME}.arc56.json"),
             self.permission_id,
+            0,
+            2,
+            MIN_REVIEW,
         )
         for app_id in (self.permission_id, self.app_id):
             _send(
@@ -254,6 +266,8 @@ class TestIntegrationSession:
             "permission_app_id": deployment.permission_id,
             "admin": decode_address(deployment.admin.address),
             "session_count": 1,
+            "min_voting": 2,
+            "min_review": MIN_REVIEW,
         }
 
         # no vote before the start
@@ -350,6 +364,10 @@ class TestIntegrationSession:
             session_id,
             {seat1.address: 500 * MICRO, seat2.address: 500 * MICRO},
         )
+        # the amounts came late, so the shortest review starts over
+        with pytest.raises(AlgodHTTPError, match="still under review"):
+            seal_final(algod, app_id, deployment.parameters, session_id, FINAL_HASH)
+        _advance_past_review(deployment, session_id)
         seal_final(algod, app_id, deployment.parameters, session_id, FINAL_HASH)
 
         finalize(algod, app_id, deployment.parameters, session_id)
@@ -409,7 +427,7 @@ class TestIntegrationAdmin:
         with pytest.raises(AlgodHTTPError, match=LOGIC_ERROR):
             seal_final(algod, app_id, other, session_id, FINAL_HASH)
 
-    def test_integration_only_admin_updates_and_deletes(self, deployment):
+    def test_integration_only_admin_updates_and_nobody_deletes(self, deployment):
         algod, app_id = deployment.algod, deployment.app_id
         other = _account(deployment.algorand)
 
@@ -423,14 +441,16 @@ class TestIntegrationAdmin:
                 account.address, algod.suggested_params(), app_id
             )
 
-        for build in (update, delete):
+        for build, account in (
+            (update, other),
+            (delete, other),
+            (delete, deployment.admin),
+        ):
             with pytest.raises(AlgodHTTPError, match=LOGIC_ERROR):
-                _send(algod, build(other), other)
+                _send(algod, build(account), account)
 
         _send(algod, update(deployment.admin), deployment.admin)
-        _send(algod, delete(deployment.admin), deployment.admin)
-        with pytest.raises(AlgodHTTPError, match="application does not exist"):
-            algod.application_info(app_id)
+        assert algod.application_info(app_id)["id"] == app_id
 
 
 class TestIntegrationTally:

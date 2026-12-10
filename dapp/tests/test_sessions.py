@@ -70,7 +70,7 @@ class TestSessionsHelpers:
             mocked_parameters.return_value,
         )
         mocked_client.assert_called_once_with(env, "mainnet")
-        mocked_id.assert_called_once_with(network="mainnet")
+        mocked_id.assert_called_once_with(network="mainnet", session_id=None)
         mocked_parameters.assert_called_once_with(env, network="mainnet")
 
     def test_sessions_reader_needs_no_key(self, mocker):

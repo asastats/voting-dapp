@@ -30,14 +30,19 @@ winner must beat.
 | Create the session: rounds, options, Abstain, quorum, threshold, proposal hash | `create_session` | admin |
 | Vote, or change the vote, from the start round to the end round | `vote` | any seat with votes |
 | After the end round: write each voter's lowest amount, correct it during the review | `set_final` | admin |
-| From the seal round: seal with the hash of the published final file | `seal_final` | admin |
+| From the seal round, and the shortest review after the last amount written: seal with the hash of the published final file | `seal_final` | admin |
 | Record the result | `finalize` | anyone |
 
 A session passes when the turnout reaches the quorum and the leading option
 other than Abstain has more than `threshold_num / threshold_den` of the turnout
 without Abstain.
 
-Boxes: `s` + session id (8 bytes) holds the session, 196 bytes; `v` + session id
+The shortest voting and the shortest review are fixed when the app is created
+(`SHORTEST_ROUNDS` in `dapp/configuration.py`). Session numbers follow those of
+earlier apps, which stay readable (`EARLIER_SESSIONS` there). The app can't be
+deleted.
+
+Boxes: `s` + session id (8 bytes) holds the session, 204 bytes; `v` + session id
 + seat (32 bytes) holds a ballot, 26 bytes, created by the seat's first vote. The
 fields are `Session` and `Ballot` in `dapp/contract.py`. Every vote logs a
 `Voted` event and `finalize` logs `Finalized` (ARC-28).

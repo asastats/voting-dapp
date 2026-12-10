@@ -39,7 +39,7 @@ Write the final file's amounts after the end round, and seal them from the seal 
     python -m dapp.sessions seal-final testnet 1 final.json
 
 The `final` command writes only the voters whose box differs from the file, so it is
-run again after a correction. The `seal-final` command refuses while any voter's box
+run again after a correction; the seal then waits for the shortest review again. The `seal-final` command refuses while any voter's box
 differs from the file.
 
 Show the session and its ballots, and record the result once sealed:

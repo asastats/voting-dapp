@@ -3,31 +3,41 @@
 
 // algopy.arc4.ARC4Contract.approval_program() -> uint64:
 main:
-    intcblock 8 0 1 32 255
-    bytecblock "admin" 0x73 0x00 "permission_app_id" "session_count" 0x151f7c75
+    intcblock 8 0 1 32 255 1000000
+    bytecblock "admin" 0x73 0x00 "session_count" "min_review" "permission_app_id" "min_voting" 0x151f7c75
     txn ApplicationID
     bnz main_after_if_else@2
-    // dapp/contract.py:91
+    // dapp/contract.py:92
     // self.permission_app_id = UInt64(0)
-    bytec_3 // "permission_app_id"
+    bytec 5 // "permission_app_id"
     intc_1 // 0
     app_global_put
-    // dapp/contract.py:92
+    // dapp/contract.py:93
     // self.admin = Account()
     bytec_0 // "admin"
     global ZeroAddress
     app_global_put
-    // dapp/contract.py:93
+    // dapp/contract.py:94
     // self.session_count = UInt64(0)
-    bytec 4 // "session_count"
+    bytec_3 // "session_count"
+    intc_1 // 0
+    app_global_put
+    // dapp/contract.py:95
+    // self.min_voting = UInt64(0)
+    bytec 6 // "min_voting"
+    intc_1 // 0
+    app_global_put
+    // dapp/contract.py:96
+    // self.min_review = UInt64(0)
+    bytec 4 // "min_review"
     intc_1 // 0
     app_global_put
 
 main_after_if_else@2:
-    // dapp/contract.py:87
+    // dapp/contract.py:88
     // class VotingDApp(ARC4Contract):
     txn NumAppArgs
-    bz main_bare_routing@16
+    bz main_update_application@16
     txn OnCompletion
     !
     assert
@@ -39,46 +49,23 @@ main_after_if_else@2:
     err
 
 main_create_NoOp@12:
-    // dapp/contract.py:87
+    // dapp/contract.py:88
     // class VotingDApp(ARC4Contract):
-    pushbytes 0xa03b81d2 // method "create_application(uint64)void"
+    pushbytes 0x1b40c74b // method "create_application(uint64,uint64,uint64,uint64)void"
     txna ApplicationArgs 0
     match create_application
     err
 
-main_bare_routing@16:
-    // dapp/contract.py:87
-    // class VotingDApp(ARC4Contract):
-    pushints 4 5 // UpdateApplication, DeleteApplication
-    txn OnCompletion
-    match main_update_application@17 main_delete_application@18
-    err
-
-main_delete_application@18:
-    // dapp/contract.py:115
-    // @arc4.baremethod(allow_actions=["DeleteApplication"])
-    txn ApplicationID
-    assert
-    // dapp/contract.py:118
-    // assert Txn.sender == self.admin, "Only admin can delete application"
-    txn Sender
-    intc_1 // 0
-    bytec_0 // "admin"
-    app_global_get_ex
-    assert // check self.admin exists
-    ==
-    assert // Only admin can delete application
-    // dapp/contract.py:115
-    // @arc4.baremethod(allow_actions=["DeleteApplication"])
-    intc_2 // 1
-    return
-
-main_update_application@17:
-    // dapp/contract.py:110
+main_update_application@16:
+    // dapp/contract.py:126
     // @arc4.baremethod(allow_actions=["UpdateApplication"])
+    txn OnCompletion
+    pushint 4 // UpdateApplication
+    ==
     txn ApplicationID
+    &&
     assert
-    // dapp/contract.py:113
+    // dapp/contract.py:129
     // assert Txn.sender == self.admin, "Only admin can update application"
     txn Sender
     intc_1 // 0
@@ -87,7 +74,7 @@ main_update_application@17:
     assert // check self.admin exists
     ==
     assert // Only admin can update application
-    // dapp/contract.py:110
+    // dapp/contract.py:126
     // @arc4.baremethod(allow_actions=["UpdateApplication"])
     intc_2 // 1
     return
@@ -95,7 +82,7 @@ main_update_application@17:
 
 // dapp.contract.VotingDApp.create_application[routing]() -> void:
 create_application:
-    // dapp/contract.py:97-98
+    // dapp/contract.py:100-101
     // # # LIFECYCLE
     // @arc4.abimethod(create="require")
     txna ApplicationArgs 1
@@ -105,21 +92,57 @@ create_application:
     ==
     assert // invalid number of bytes for arc4.uint64
     btoi
-    // dapp/contract.py:106
-    // assert permission_app_id > 0, "Permission dApp ID is required"
+    txna ApplicationArgs 2
     dup
+    len
+    intc_0 // 8
+    ==
+    assert // invalid number of bytes for arc4.uint64
+    btoi
+    txna ApplicationArgs 3
+    dup
+    len
+    intc_0 // 8
+    ==
+    assert // invalid number of bytes for arc4.uint64
+    btoi
+    txna ApplicationArgs 4
+    dup
+    len
+    intc_0 // 8
+    ==
+    assert // invalid number of bytes for arc4.uint64
+    btoi
+    // dapp/contract.py:119
+    // assert permission_app_id > 0, "Permission dApp ID is required"
+    dig 3
     assert // Permission dApp ID is required
-    // dapp/contract.py:107
+    // dapp/contract.py:120
     // self.permission_app_id = permission_app_id
-    bytec_3 // "permission_app_id"
-    swap
+    bytec 5 // "permission_app_id"
+    uncover 4
     app_global_put
-    // dapp/contract.py:108
+    // dapp/contract.py:121
     // self.admin = Txn.sender
     bytec_0 // "admin"
     txn Sender
     app_global_put
-    // dapp/contract.py:97-98
+    // dapp/contract.py:122
+    // self.session_count = sessions_before
+    bytec_3 // "session_count"
+    uncover 3
+    app_global_put
+    // dapp/contract.py:123
+    // self.min_voting = min_voting
+    bytec 6 // "min_voting"
+    uncover 2
+    app_global_put
+    // dapp/contract.py:124
+    // self.min_review = min_review
+    bytec 4 // "min_review"
+    swap
+    app_global_put
+    // dapp/contract.py:100-101
     // # # LIFECYCLE
     // @arc4.abimethod(create="require")
     intc_2 // 1
@@ -128,7 +151,7 @@ create_application:
 
 // dapp.contract.VotingDApp.create_session[routing]() -> void:
 create_session:
-    // dapp/contract.py:120-121
+    // dapp/contract.py:131-132
     // # # SESSION
     // @arc4.abimethod
     txna ApplicationArgs 1
@@ -165,6 +188,7 @@ create_session:
     btoi
     dup
     cover 4
+    cover 4
     txna ApplicationArgs 5
     dup
     len
@@ -173,6 +197,7 @@ create_session:
     assert // invalid number of bytes for arc4.uint64
     btoi
     dup
+    cover 4
     cover 6
     txna ApplicationArgs 6
     dup
@@ -208,7 +233,7 @@ create_session:
     intc_3 // 32
     ==
     assert // invalid number of bytes for arc4.static_array<arc4.uint8, 32>
-    // dapp/contract.py:151
+    // dapp/contract.py:162
     // assert Txn.sender == self.admin, "Only admin can create sessions"
     txn Sender
     intc_1 // 0
@@ -217,31 +242,51 @@ create_session:
     assert // check self.admin exists
     ==
     assert // Only admin can create sessions
-    // dapp/contract.py:152
+    // dapp/contract.py:163
     // assert Global.round < start_round, "Start round must be in the future"
     global Round
-    dig 5
+    dig 3
     <
     assert // Start round must be in the future
-    // dapp/contract.py:153
+    // dapp/contract.py:164
     // assert start_round < end_round, "End must follow the start"
-    uncover 4
-    dig 4
+    dig 2
+    dig 2
     <
     assert // End must follow the start
-    // dapp/contract.py:154
+    // dapp/contract.py:165
     // assert end_round < seal_round, "Seal round must follow the end"
-    uncover 3
-    uncover 3
+    dup2
     <
     assert // Seal round must follow the end
-    // dapp/contract.py:155
+    // dapp/contract.py:166
+    // assert end_round - start_round >= self.min_voting, "Voting is too short"
+    dig 1
+    uncover 3
+    -
+    intc_1 // 0
+    bytec 6 // "min_voting"
+    app_global_get_ex
+    assert // check self.min_voting exists
+    >=
+    assert // Voting is too short
+    // dapp/contract.py:167
+    // assert seal_round - end_round >= self.min_review, "Review is too short"
+    swap
+    -
+    intc_1 // 0
+    bytec 4 // "min_review"
+    app_global_get_ex
+    assert // check self.min_review exists
+    >=
+    assert // Review is too short
+    // dapp/contract.py:168
     // assert options_count <= MAX_OPTIONS, "At most eight options are allowed"
     swap
     intc_0 // 8
     <=
     assert // At most eight options are allowed
-    // dapp/contract.py:157
+    // dapp/contract.py:170
     // if abstain != NOT_VOTED:
     intc 4 // 255
     !=
@@ -249,49 +294,49 @@ create_session:
     dig 2
 
 create_session_after_if_else@3:
-    // dapp/contract.py:160
+    // dapp/contract.py:173
     // assert decisive >= 2, "At least two options besides Abstain are required"
     pushint 2
     >=
     assert // At least two options besides Abstain are required
-    // dapp/contract.py:161
+    // dapp/contract.py:174
     // assert threshold_den > 0, "Threshold denominator is required"
     dup
     assert // Threshold denominator is required
-    // dapp/contract.py:162
+    // dapp/contract.py:175
     // assert threshold_den <= MAX_THRESHOLD_DEN, "Threshold denominator too big"
     dup
     pushint 1000
     <=
     assert // Threshold denominator too big
-    // dapp/contract.py:163
+    // dapp/contract.py:176
     // assert threshold_num < threshold_den, "Threshold must be below one"
     swap
     dup
     dig 2
     <
     assert // Threshold must be below one
-    // dapp/contract.py:164-165
+    // dapp/contract.py:177-178
     // # at least a half, so that no two options can both clear the threshold
     // assert threshold_num * 2 >= threshold_den, "Threshold must be at least half"
     pushint 2
     *
     <=
     assert // Threshold must be at least half
-    // dapp/contract.py:167
+    // dapp/contract.py:180
     // session_id = self.session_count + 1
     intc_1 // 0
-    bytec 4 // "session_count"
+    bytec_3 // "session_count"
     app_global_get_ex
     assert // check self.session_count exists
     intc_2 // 1
     +
-    // dapp/contract.py:168
+    // dapp/contract.py:181
     // self.session_count = session_id
-    bytec 4 // "session_count"
+    bytec_3 // "session_count"
     dig 1
     app_global_put
-    // dapp/contract.py:173
+    // dapp/contract.py:186
     // options_count=arc4.UInt8(options_count),
     swap
     itob
@@ -301,7 +346,7 @@ create_session_after_if_else@3:
     <=
     assert // overflow
     extract 7 1
-    // dapp/contract.py:174
+    // dapp/contract.py:187
     // abstain=arc4.UInt8(abstain),
     uncover 2
     itob
@@ -311,19 +356,19 @@ create_session_after_if_else@3:
     <=
     assert // overflow
     extract 7 1
-    // dapp/contract.py:179
+    // dapp/contract.py:192
     // final_hash=Hash.from_bytes(op.bzero(32)),
     intc_3 // 32
     bzero
-    // dapp/contract.py:180
+    // dapp/contract.py:193
     // status=arc4.UInt8(STATUS_OPEN),
     intc_1 // 0
     itob
-    // dapp/contract.py:184
+    // dapp/contract.py:197
     // totals=Totals.from_bytes(op.bzero(64)),
     pushint 64
     bzero
-    // dapp/contract.py:169-185
+    // dapp/contract.py:182-199
     // self.sessions[session_id] = Session(
     //     start_round=arc4.UInt64(start_round),
     //     end_round=arc4.UInt64(end_round),
@@ -340,6 +385,7 @@ create_session_after_if_else@3:
     //     voters_count=arc4.UInt64(0),
     //     weighed_count=arc4.UInt64(0),
     //     totals=Totals.from_bytes(op.bzero(64)),
+    //     written_round=arc4.UInt64(0),
     // )
     uncover 12
     uncover 12
@@ -364,18 +410,20 @@ create_session_after_if_else@3:
     concat
     dig 2
     concat
-    uncover 2
+    dig 2
     concat
     swap
     concat
-    // dapp/contract.py:169
+    swap
+    concat
+    // dapp/contract.py:182
     // self.sessions[session_id] = Session(
     swap
     itob
     bytec_1 // 0x73
     dig 1
     concat
-    // dapp/contract.py:169-185
+    // dapp/contract.py:182-199
     // self.sessions[session_id] = Session(
     //     start_round=arc4.UInt64(start_round),
     //     end_round=arc4.UInt64(end_round),
@@ -392,13 +440,14 @@ create_session_after_if_else@3:
     //     voters_count=arc4.UInt64(0),
     //     weighed_count=arc4.UInt64(0),
     //     totals=Totals.from_bytes(op.bzero(64)),
+    //     written_round=arc4.UInt64(0),
     // )
     uncover 2
     box_put
-    // dapp/contract.py:120-121
+    // dapp/contract.py:131-132
     // # # SESSION
     // @arc4.abimethod
-    bytec 5 // 0x151f7c75
+    bytec 7 // 0x151f7c75
     swap
     concat
     log
@@ -406,7 +455,7 @@ create_session_after_if_else@3:
     return
 
 create_session_if_body@2:
-    // dapp/contract.py:158
+    // dapp/contract.py:171
     // assert abstain < options_count, "Abstain must be one of the options"
     dig 3
     dig 3
@@ -414,7 +463,7 @@ create_session_if_body@2:
     cover 2
     <
     assert // Abstain must be one of the options
-    // dapp/contract.py:159
+    // dapp/contract.py:172
     // decisive -= 1
     intc_2 // 1
     -
@@ -423,7 +472,7 @@ create_session_if_body@2:
 
 // dapp.contract.VotingDApp.vote[routing]() -> void:
 vote:
-    // dapp/contract.py:188-189
+    // dapp/contract.py:202-203
     // # # VOTING
     // @arc4.abimethod
     txna ApplicationArgs 1
@@ -446,12 +495,12 @@ vote:
     dup
     cover 2
     cover 3
-    // dapp/contract.py:198
+    // dapp/contract.py:212
     // session = self._session(session_id)
     callsub _session
     dup
     cover 4
-    // dapp/contract.py:199
+    // dapp/contract.py:213
     // assert session.status == STATUS_OPEN, "Session is not open for voting"
     dup
     extract 114 1
@@ -461,7 +510,7 @@ vote:
     bytec_2 // 0x00
     b==
     assert // Session is not open for voting
-    // dapp/contract.py:200
+    // dapp/contract.py:214
     // assert Global.round >= session.start_round, "Voting has not started"
     dup
     extract 0 8
@@ -469,7 +518,7 @@ vote:
     itob
     b<=
     assert // Voting has not started
-    // dapp/contract.py:201
+    // dapp/contract.py:215
     // assert Global.round <= session.end_round, "Voting has ended"
     dup
     extract 8 8
@@ -477,16 +526,16 @@ vote:
     itob
     b>=
     assert // Voting has ended
-    // dapp/contract.py:202
+    // dapp/contract.py:216
     // assert option < session.options_count.as_uint64(), "Unknown option"
     pushint 24
     getbyte
     <
     assert // Unknown option
-    // dapp/contract.py:204
+    // dapp/contract.py:218
     // seat = Txn.sender
     txn Sender
-    // dapp/contract.py:353-359
+    // dapp/contract.py:375-381
     // # inner calls don't run under algopy-testing; the localnet tests run this
     // votes, _txn = arc4.abi_call[arc4.UInt64](
     //     "votes_of(address)uint64",
@@ -495,14 +544,14 @@ vote:
     //     fee=0,
     // )
     itxn_begin
-    // dapp/contract.py:357
+    // dapp/contract.py:379
     // app_id=self.permission_app_id,
     intc_1 // 0
-    bytec_3 // "permission_app_id"
+    bytec 5 // "permission_app_id"
     app_global_get_ex
     assert // check self.permission_app_id exists
     itxn_field ApplicationID
-    // dapp/contract.py:353-359
+    // dapp/contract.py:375-381
     // # inner calls don't run under algopy-testing; the localnet tests run this
     // votes, _txn = arc4.abi_call[arc4.UInt64](
     //     "votes_of(address)uint64",
@@ -516,11 +565,11 @@ vote:
     itxn_field ApplicationArgs
     pushint 6 // appl
     itxn_field TypeEnum
-    // dapp/contract.py:358
+    // dapp/contract.py:380
     // fee=0,
     intc_1 // 0
     itxn_field Fee
-    // dapp/contract.py:353-359
+    // dapp/contract.py:375-381
     // # inner calls don't run under algopy-testing; the localnet tests run this
     // votes, _txn = arc4.abi_call[arc4.UInt64](
     //     "votes_of(address)uint64",
@@ -532,7 +581,7 @@ vote:
     itxn LastLog
     dup
     extract 0 4
-    bytec 5 // 0x151f7c75
+    bytec 7 // 0x151f7c75
     ==
     assert // application log value is not the result of an ABI return
     extract 4 0
@@ -543,18 +592,18 @@ vote:
     intc_0 // 8
     ==
     assert // invalid number of bytes for arc4.uint64
-    // dapp/contract.py:360
+    // dapp/contract.py:382
     // return votes.as_uint64()
     btoi
-    // dapp/contract.py:206
+    // dapp/contract.py:220
     // assert max_votes > 0, "Seat has no votes"
     assert // Seat has no votes
-    // dapp/contract.py:208
+    // dapp/contract.py:222
     // key = BallotKey(arc4.UInt64(session_id), arc4.Address(seat))
     concat
     dup
     cover 2
-    // dapp/contract.py:209
+    // dapp/contract.py:223
     // if key not in self.ballots:
     pushbytes 0x76
     swap
@@ -563,7 +612,7 @@ vote:
     box_len
     bury 1
     bnz vote_after_if_else@3
-    // dapp/contract.py:210
+    // dapp/contract.py:224
     // session.voters_count = arc4.UInt64(session.voters_count.as_uint64() + 1)
     dig 5
     dup
@@ -573,7 +622,7 @@ vote:
     +
     itob
     replace2 116
-    // dapp/contract.py:211
+    // dapp/contract.py:225
     // self.sessions[session_id] = session.copy()
     dig 7
     itob
@@ -584,7 +633,7 @@ vote:
     box_put
 
 vote_after_if_else@3:
-    // dapp/contract.py:213
+    // dapp/contract.py:227
     // option=arc4.UInt8(option),
     uncover 4
     itob
@@ -594,7 +643,7 @@ vote_after_if_else@3:
     <=
     assert // overflow
     extract 7 1
-    // dapp/contract.py:212-218
+    // dapp/contract.py:226-232
     // self.ballots[key] = Ballot(
     //     option=arc4.UInt8(option),
     //     max_votes=arc4.UInt64(max_votes),
@@ -613,10 +662,10 @@ vote_after_if_else@3:
     concat
     swap
     concat
-    // dapp/contract.py:217
+    // dapp/contract.py:231
     // weighed=arc4.Bool(False),
     bytec_2 // 0x00
-    // dapp/contract.py:212-218
+    // dapp/contract.py:226-232
     // self.ballots[key] = Ballot(
     //     option=arc4.UInt8(option),
     //     max_votes=arc4.UInt64(max_votes),
@@ -628,7 +677,7 @@ vote_after_if_else@3:
     uncover 3
     swap
     box_put
-    // dapp/contract.py:221-226
+    // dapp/contract.py:235-240
     // Voted(
     //     arc4.UInt64(session_id),
     //     arc4.Address(seat),
@@ -640,7 +689,7 @@ vote_after_if_else@3:
     concat
     swap
     concat
-    // dapp/contract.py:220-227
+    // dapp/contract.py:234-241
     // arc4.emit(
     //     Voted(
     //         arc4.UInt64(session_id),
@@ -653,7 +702,7 @@ vote_after_if_else@3:
     swap
     concat
     log
-    // dapp/contract.py:188-189
+    // dapp/contract.py:202-203
     // # # VOTING
     // @arc4.abimethod
     intc_2 // 1
@@ -664,7 +713,7 @@ vote_after_if_else@3:
 set_final:
     pushbytes ""
     dup
-    // dapp/contract.py:229-230
+    // dapp/contract.py:243-244
     // # # RESULT
     // @arc4.abimethod
     txna ApplicationArgs 1
@@ -707,7 +756,7 @@ set_final:
     len
     ==
     assert // invalid number of bytes for arc4.dynamic_array<arc4.uint64>
-    // dapp/contract.py:245
+    // dapp/contract.py:261
     // assert Txn.sender == self.admin, "Only admin can write final amounts"
     txn Sender
     intc_1 // 0
@@ -716,43 +765,43 @@ set_final:
     assert // check self.admin exists
     ==
     assert // Only admin can write final amounts
-    // dapp/contract.py:246
+    // dapp/contract.py:262
     // session = self._session(session_id)
     uncover 2
     callsub _session
     dup
     cover 3
-    // dapp/contract.py:247
+    // dapp/contract.py:263
     // assert session.status == STATUS_OPEN, "Final amounts are sealed"
     dup
     extract 114 1
     bytec_2 // 0x00
     b==
     assert // Final amounts are sealed
-    // dapp/contract.py:248
+    // dapp/contract.py:264
     // assert Global.round > session.end_round, "Voting has not ended"
     extract 8 8
     global Round
     itob
     b<
     assert // Voting has not ended
-    // dapp/contract.py:249
+    // dapp/contract.py:265
     // assert seats.length == amounts.length, "Seats and amounts differ in length"
     ==
     assert // Seats and amounts differ in length
-    // dapp/contract.py:251
+    // dapp/contract.py:267
     // for index in urange(seats.length):
     intc_1 // 0
     cover 2
 
 set_final_for_header@2:
-    // dapp/contract.py:251
+    // dapp/contract.py:267
     // for index in urange(seats.length):
     dig 2
     dig 4
     <
     bz set_final_after_for@10
-    // dapp/contract.py:252
+    // dapp/contract.py:268
     // key = BallotKey(arc4.UInt64(session_id), seats[index])
     dig 4
     extract 2 0
@@ -764,7 +813,7 @@ set_final_for_header@2:
     dig 7
     swap
     concat
-    // dapp/contract.py:253
+    // dapp/contract.py:269
     // assert key in self.ballots, "Seat has not voted"
     pushbytes 0x76
     swap
@@ -775,18 +824,18 @@ set_final_for_header@2:
     box_len
     bury 1
     assert // Seat has not voted
-    // dapp/contract.py:254
+    // dapp/contract.py:270
     // ballot = self.ballots[key].copy()
     box_get
     pop
     dup
-    cover 2
-    // dapp/contract.py:255
+    cover 4
+    // dapp/contract.py:271
     // option = ballot.option.as_uint64()
     dup
     intc_1 // 0
     getbyte
-    // dapp/contract.py:256
+    // dapp/contract.py:272
     // total = session.totals[option].as_uint64()
     dig 2
     extract 132 64
@@ -794,10 +843,10 @@ set_final_for_header@2:
     intc_0 // 8
     *
     dup
-    cover 7
+    cover 6
     extract_uint64
     swap
-    // dapp/contract.py:257
+    // dapp/contract.py:273
     // if ballot.weighed.native:
     pushint 200
     getbit
@@ -808,46 +857,54 @@ set_final_for_header@2:
     intc_1 // 0
     getbit
     bz set_final_else_body@5
-    // dapp/contract.py:258
+    // dapp/contract.py:274
     // total -= ballot.weight.as_uint64()
-    dig 2
+    dig 5
     pushint 17
     extract_uint64
     -
 
 set_final_after_if_else@6:
-    // dapp/contract.py:264
-    // weight = ballot.max_votes.as_uint64() * MICRO
+    // dapp/contract.py:280-281
+    // # divides first: votes × MICRO could overflow and block the seal
+    // weight = amounts[index].as_uint64()
     dig 2
-    intc_2 // 1
-    extract_uint64
-    pushint 1000000
-    *
-    dup
-    bury 14
-    // dapp/contract.py:265
-    // if amounts[index].as_uint64() < weight:
-    dig 4
     extract 2 0
-    dig 6
+    dig 4
     intc_0 // 8
     *
     dup2
     intc_0 // 8
     extract3 // on error: index access is out of bounds
-    cover 12
+    cover 11
     extract_uint64
     dup
-    bury 15
-    >
-    bz set_final_after_if_else@8
-    dig 12
     bury 14
+    // dapp/contract.py:282
+    // max_votes = ballot.max_votes.as_uint64()
+    dig 6
+    intc_2 // 1
+    extract_uint64
+    dup
+    cover 2
+    bury 16
+    // dapp/contract.py:283
+    // if weight // MICRO >= max_votes:
+    intc 5 // 1000000
+    /
+    <=
+    bz set_final_after_if_else@8
+    // dapp/contract.py:284
+    // weight = max_votes * MICRO
+    dig 13
+    intc 5 // 1000000
+    *
+    bury 13
 
 set_final_after_if_else@8:
-    // dapp/contract.py:267
+    // dapp/contract.py:285
     // session.totals[option] = arc4.UInt64(total + weight)
-    dig 13
+    dig 12
     dup
     cover 2
     +
@@ -856,32 +913,32 @@ set_final_after_if_else@8:
     dup
     cover 2
     extract 132 64
-    uncover 7
+    uncover 6
     uncover 2
     replace3 // on error: index access is out of bounds
     replace2 132
     swap
-    // dapp/contract.py:269
+    // dapp/contract.py:287
     // ballot.eligible = amounts[index]
-    uncover 2
+    uncover 4
     uncover 8
     replace2 9
-    // dapp/contract.py:270
+    // dapp/contract.py:288
     // ballot.weight = arc4.UInt64(weight)
     swap
     itob
     replace2 17
-    // dapp/contract.py:271
+    // dapp/contract.py:289
     // ballot.weighed = arc4.Bool(True)
     pushint 200
     intc_2 // 1
     setbit
-    // dapp/contract.py:272
+    // dapp/contract.py:290
     // self.ballots[key] = ballot.copy()
     uncover 8
     swap
     box_put
-    // dapp/contract.py:251
+    // dapp/contract.py:267
     // for index in urange(seats.length):
     uncover 2
     intc_2 // 1
@@ -890,7 +947,7 @@ set_final_after_if_else@8:
     b set_final_for_header@2
 
 set_final_else_body@5:
-    // dapp/contract.py:261
+    // dapp/contract.py:277
     // session.weighed_count.as_uint64() + 1
     swap
     dup
@@ -898,7 +955,7 @@ set_final_else_body@5:
     extract_uint64
     intc_2 // 1
     +
-    // dapp/contract.py:260-262
+    // dapp/contract.py:276-278
     // session.weighed_count = arc4.UInt64(
     //     session.weighed_count.as_uint64() + 1
     // )
@@ -912,7 +969,12 @@ set_final_after_for@10:
     bury 1
     bury 1
     bury 1
-    // dapp/contract.py:274
+    // dapp/contract.py:292
+    // session.written_round = arc4.UInt64(Global.round)
+    global Round
+    itob
+    replace2 196
+    // dapp/contract.py:293
     // self.sessions[session_id] = session.copy()
     swap
     itob
@@ -921,7 +983,7 @@ set_final_after_for@10:
     concat
     swap
     box_put
-    // dapp/contract.py:229-230
+    // dapp/contract.py:243-244
     // # # RESULT
     // @arc4.abimethod
     intc_2 // 1
@@ -930,7 +992,7 @@ set_final_after_for@10:
 
 // dapp.contract.VotingDApp.seal_final[routing]() -> void:
 seal_final:
-    // dapp/contract.py:276
+    // dapp/contract.py:295
     // @arc4.abimethod
     txna ApplicationArgs 1
     dup
@@ -945,7 +1007,7 @@ seal_final:
     intc_3 // 32
     ==
     assert // invalid number of bytes for arc4.static_array<arc4.uint8, 32>
-    // dapp/contract.py:285
+    // dapp/contract.py:304
     // assert Txn.sender == self.admin, "Only admin can seal final amounts"
     txn Sender
     intc_1 // 0
@@ -954,18 +1016,18 @@ seal_final:
     assert // check self.admin exists
     ==
     assert // Only admin can seal final amounts
-    // dapp/contract.py:286
+    // dapp/contract.py:305
     // session = self._session(session_id)
     dig 1
     callsub _session
-    // dapp/contract.py:287
+    // dapp/contract.py:306
     // assert session.status == STATUS_OPEN, "Final amounts are sealed"
     dup
     extract 114 1
     bytec_2 // 0x00
     b==
     assert // Final amounts are sealed
-    // dapp/contract.py:288
+    // dapp/contract.py:307
     // assert Global.round >= session.seal_round, "Seal round not reached"
     dup
     extract 16 8
@@ -973,27 +1035,44 @@ seal_final:
     itob
     b<=
     assert // Seal round not reached
-    // dapp/contract.py:290
+    // dapp/contract.py:309
+    // Global.round >= session.written_round.as_uint64() + self.min_review
+    global Round
+    dig 1
+    pushint 196
+    extract_uint64
+    intc_1 // 0
+    bytec 4 // "min_review"
+    app_global_get_ex
+    assert // check self.min_review exists
+    +
+    >=
+    // dapp/contract.py:308-310
+    // assert (
+    //     Global.round >= session.written_round.as_uint64() + self.min_review
+    // ), "Last final amounts are still under review"
+    assert // Last final amounts are still under review
+    // dapp/contract.py:312
     // session.weighed_count == session.voters_count
     dup
     extract 124 8
     dig 1
     extract 116 8
     b==
-    // dapp/contract.py:289-291
+    // dapp/contract.py:311-313
     // assert (
     //     session.weighed_count == session.voters_count
     // ), "Every voter needs a final amount"
     assert // Every voter needs a final amount
-    // dapp/contract.py:293
+    // dapp/contract.py:315
     // session.final_hash = final_hash.copy()
     swap
     replace2 82
-    // dapp/contract.py:294
+    // dapp/contract.py:316
     // session.status = arc4.UInt8(STATUS_SEALED)
     pushbytes 0x01
     replace2 114
-    // dapp/contract.py:295
+    // dapp/contract.py:317
     // self.sessions[session_id] = session.copy()
     swap
     itob
@@ -1002,7 +1081,7 @@ seal_final:
     concat
     swap
     box_put
-    // dapp/contract.py:276
+    // dapp/contract.py:295
     // @arc4.abimethod
     intc_2 // 1
     return
@@ -1012,7 +1091,7 @@ seal_final:
 finalize:
     pushbytes ""
     dup
-    // dapp/contract.py:297
+    // dapp/contract.py:319
     // @arc4.abimethod
     txna ApplicationArgs 1
     dupn 2
@@ -1022,52 +1101,52 @@ finalize:
     assert // invalid number of bytes for arc4.uint64
     btoi
     dup
-    // dapp/contract.py:305
+    // dapp/contract.py:327
     // session = self._session(session_id)
     callsub _session
     dupn 2
-    // dapp/contract.py:306
+    // dapp/contract.py:328
     // assert session.status == STATUS_SEALED, "Final amounts are not sealed"
     extract 114 1
     pushbytes 0x01
     b==
     assert // Final amounts are not sealed
-    // dapp/contract.py:308
+    // dapp/contract.py:330
     // abstain = session.abstain.as_uint64()
     dup
     pushint 25
     getbyte
     cover 2
-    // dapp/contract.py:309
+    // dapp/contract.py:331
     // turnout = UInt64(0)
     intc_1 // 0
     cover 2
-    // dapp/contract.py:310
+    // dapp/contract.py:332
     // decisive = UInt64(0)
     intc_1 // 0
     cover 6
-    // dapp/contract.py:311
+    // dapp/contract.py:333
     // winner = UInt64(NOT_VOTED)
     intc 4 // 255
     cover 6
-    // dapp/contract.py:312
+    // dapp/contract.py:334
     // winner_total = UInt64(0)
     intc_1 // 0
     cover 6
-    // dapp/contract.py:313
+    // dapp/contract.py:335
     // for index in urange(session.options_count.as_uint64()):
     pushint 24
     getbyte
     intc_1 // 0
 
 finalize_for_header@2:
-    // dapp/contract.py:313
+    // dapp/contract.py:335
     // for index in urange(session.options_count.as_uint64()):
     dup
     dig 2
     <
     bz finalize_after_for@9
-    // dapp/contract.py:314
+    // dapp/contract.py:336
     // total = session.totals[index].as_uint64()
     dig 2
     extract 132 64
@@ -1079,17 +1158,17 @@ finalize_for_header@2:
     extract_uint64
     dup
     bury 13
-    // dapp/contract.py:315
+    // dapp/contract.py:337
     // turnout += total
     uncover 5
     +
     cover 4
-    // dapp/contract.py:316
+    // dapp/contract.py:338
     // if index != abstain:
     dig 5
     !=
     bz finalize_after_if_else@7
-    // dapp/contract.py:317
+    // dapp/contract.py:339
     // decisive += total
     dig 9
     dig 11
@@ -1097,7 +1176,7 @@ finalize_for_header@2:
     cover 2
     +
     bury 11
-    // dapp/contract.py:318
+    // dapp/contract.py:340
     // if total > winner_total:
     dig 8
     >
@@ -1108,7 +1187,7 @@ finalize_for_header@2:
     bury 8
 
 finalize_after_if_else@7:
-    // dapp/contract.py:313
+    // dapp/contract.py:335
     // for index in urange(session.options_count.as_uint64()):
     intc_2 // 1
     +
@@ -1118,52 +1197,52 @@ finalize_after_for@9:
     popn 2
     uncover 2
     pop
-    // dapp/contract.py:322
+    // dapp/contract.py:344
     // status = UInt64(STATUS_FAILED)
     pushint 3
     bury 9
-    // dapp/contract.py:324
+    // dapp/contract.py:346
     // turnout >= session.quorum.as_uint64()
     dup
     pushint 26
     extract_uint64
     dig 2
     <=
-    // dapp/contract.py:324-326
+    // dapp/contract.py:346-348
     // turnout >= session.quorum.as_uint64()
     // and winner_total * session.threshold_den.as_uint64()
     // > decisive * session.threshold_num.as_uint64()
     bz finalize_else_body@12
-    // dapp/contract.py:325
+    // dapp/contract.py:347
     // and winner_total * session.threshold_den.as_uint64()
     dupn 2
     pushint 42
     extract_uint64
     dig 6
     *
-    // dapp/contract.py:326
+    // dapp/contract.py:348
     // > decisive * session.threshold_num.as_uint64()
     swap
     pushint 34
     extract_uint64
     dig 8
     *
-    // dapp/contract.py:325-326
+    // dapp/contract.py:347-348
     // and winner_total * session.threshold_den.as_uint64()
     // > decisive * session.threshold_num.as_uint64()
     >
-    // dapp/contract.py:324-326
+    // dapp/contract.py:346-348
     // turnout >= session.quorum.as_uint64()
     // and winner_total * session.threshold_den.as_uint64()
     // > decisive * session.threshold_num.as_uint64()
     bz finalize_else_body@12
-    // dapp/contract.py:328
+    // dapp/contract.py:350
     // status = UInt64(STATUS_PASSED)
     pushint 2
     bury 9
 
 finalize_after_if_else@13:
-    // dapp/contract.py:332
+    // dapp/contract.py:354
     // session.status = arc4.UInt8(status)
     dig 8
     itob
@@ -1176,7 +1255,7 @@ finalize_after_if_else@13:
     swap
     dig 1
     replace2 114
-    // dapp/contract.py:333
+    // dapp/contract.py:355
     // session.winner = arc4.UInt8(winner)
     dig 6
     itob
@@ -1189,7 +1268,7 @@ finalize_after_if_else@13:
     swap
     dig 1
     replace2 115
-    // dapp/contract.py:334
+    // dapp/contract.py:356
     // self.sessions[session_id] = session.copy()
     uncover 4
     itob
@@ -1198,11 +1277,11 @@ finalize_after_if_else@13:
     concat
     swap
     box_put
-    // dapp/contract.py:341
+    // dapp/contract.py:363
     // arc4.UInt64(turnout),
     uncover 2
     itob
-    // dapp/contract.py:337-342
+    // dapp/contract.py:359-364
     // Finalized(
     //     arc4.UInt64(session_id),
     //     arc4.UInt8(status),
@@ -1216,7 +1295,7 @@ finalize_after_if_else@13:
     concat
     swap
     concat
-    // dapp/contract.py:336-343
+    // dapp/contract.py:358-365
     // arc4.emit(
     //     Finalized(
     //         arc4.UInt64(session_id),
@@ -1229,13 +1308,13 @@ finalize_after_if_else@13:
     swap
     concat
     log
-    // dapp/contract.py:297
+    // dapp/contract.py:319
     // @arc4.abimethod
     intc_2 // 1
     return
 
 finalize_else_body@12:
-    // dapp/contract.py:330
+    // dapp/contract.py:352
     // winner = UInt64(NOT_VOTED)
     intc 4 // 255
     bury 6
@@ -1244,12 +1323,12 @@ finalize_else_body@12:
 
 // dapp.contract.VotingDApp._session(session_id: uint64) -> bytes:
 _session:
-    // dapp/contract.py:345-347
+    // dapp/contract.py:367-369
     // # # SUBROUTINES
     // @subroutine
     // def _session(self, session_id: UInt64) -> Session:
     proto 1 1
-    // dapp/contract.py:348
+    // dapp/contract.py:370
     // assert session_id in self.sessions, "Session does not exist"
     frame_dig -1
     itob
@@ -1260,7 +1339,7 @@ _session:
     box_len
     bury 1
     assert // Session does not exist
-    // dapp/contract.py:349
+    // dapp/contract.py:371
     // return self.sessions[session_id]
     box_get
     pop

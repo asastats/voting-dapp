@@ -159,7 +159,7 @@ class TestNetworkMissingBalance:
     """Testing class for :py:func:`dapp.network.missing_balance`."""
 
     @pytest.mark.parametrize(
-        "spare,expected", [(84_500 + 2 * 29_300, 0), (84_500, 58_600), (0, 143_100)]
+        "spare,expected", [(87_700 + 2 * 29_300, 0), (87_700, 58_600), (0, 146_300)]
     )
     def test_network_missing_balance(self, mocker, spare, expected):
         names = [bytes([index]) * 32 for index in range(3)] + [b"short"]

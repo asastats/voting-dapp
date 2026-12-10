@@ -8,6 +8,7 @@ from algosdk.transaction import PaymentTxn
 from algosdk.v2client.algod import AlgodClient
 from algosdk.v2client.indexer import IndexerClient
 
+from .configuration import EARLIER_SESSIONS, SHORTEST_ROUNDS
 from .helpers import (
     ARTIFACTS,
     DAPP_NAME,
@@ -48,6 +49,38 @@ def indexer_client(env, network):
     )
 
 
+def _signing_key(client, address):
+    """Return the address whose key signs for `address`.
+
+    :param client: Algorand Node client instance
+    :type client: :class:`AlgodClient`
+    :param address: account address, rekeyed or not
+    :type address: str
+    :return: str
+    """
+    return client.account_info(address).get("auth-addr") or address
+
+
+def check_separate_keys(client, admin, permission_id):
+    """Refuse an admin signing with the key of the Permission dApp's creator.
+
+    :param client: Algorand Node client instance
+    :type client: :class:`AlgodClient`
+    :param admin: address creating the Voting dApp
+    :type admin: str
+    :param permission_id: Permission dApp identifier
+    :type permission_id: int
+    :var creator: the Permission dApp's creator
+    :type creator: str
+    """
+    creator = client.application_info(permission_id)["params"]["creator"]
+    if _signing_key(client, admin) == _signing_key(client, creator):
+        raise ValueError(
+            "The Permission dApp's creator signs with the same key; create the Voting "
+            "dApp from another account!"
+        )
+
+
 def deploy_app(network="testnet"):
     """Create the Voting dApp on `network` and record its ID in the ARC-56 artifact.
 
@@ -65,13 +98,19 @@ def deploy_app(network="testnet"):
     client = algod_client(env, network)
     contract_json_path = ARTIFACTS / f"{DAPP_NAME}.arc56.json"
     contract_json = read_json(contract_json_path)
+    parameters = admin_parameters(env, network=network)
+    permission_id = permission_dapp_id(network=network)
+    if network == "mainnet":
+        check_separate_keys(client, parameters["sender"], permission_id)
 
     app_id, genesis_hash = create_app(
         client,
-        admin_parameters(env, network=network),
+        parameters,
         *program_bytes(contract_json),
         contract_json,
-        permission_dapp_id(network=network),
+        permission_id,
+        max(EARLIER_SESSIONS[network], default=0),
+        *SHORTEST_ROUNDS[network],
     )
 
     contract_json.setdefault("networks", {})[genesis_hash] = {"appID": app_id}
