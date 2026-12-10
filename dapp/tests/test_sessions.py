@@ -77,7 +77,8 @@ class TestSessionsHelpers:
         mocker.patch("dapp.sessions.environment_variables")
         mocked_client = mocker.patch("dapp.sessions.algod_client")
         mocked_parameters = mocker.patch("dapp.sessions.admin_parameters")
-        assert sessions._reader("testnet") == (mocked_client.return_value, 777468304)
+        mocker.patch("dapp.sessions.voting_dapp_id", return_value=5)
+        assert sessions._reader("testnet") == (mocked_client.return_value, 5)
         mocked_parameters.assert_not_called()
 
     @pytest.mark.parametrize("network,same", [("testnet", False), ("mainnet", True)])

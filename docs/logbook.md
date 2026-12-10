@@ -320,3 +320,7 @@ Audit fixes that need a new application. Not to be merged or deployed before ses
 - **`deploy` on mainnet refuses an admin who signs with the key of the Permission dApp's
   creator**, rekeyed accounts included.
 - The ARC-56 compile empties `networks`; put the committed entry back.
+
+**Testnet rehearsal (2026-12-10).** App 781319850, session 2: created, voted, weighed, corrected after the seal
+round, sealed, finalized and tallied; early and late votes, a too short session, amounts changed in the sealing group
+and a deletion were all refused. Session 1 in app 777468304 still reads and tallies.

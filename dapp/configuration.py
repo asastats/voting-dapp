@@ -2,7 +2,7 @@
 
 # mainnet: the TEST app (2026-12-09); the real DAO app will be a new one
 VOTING_APP_ID = 3807180709
-VOTING_APP_ID_TESTNET = 777468304
+VOTING_APP_ID_TESTNET = 781319850
 
 # sessions held in earlier applications; the next application's numbers follow them
 EARLIER_SESSIONS = {"mainnet": {1: 3807180709}, "testnet": {1: 777468304}}
