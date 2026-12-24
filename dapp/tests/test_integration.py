@@ -118,6 +118,12 @@ def _programs(algod, folder, name):
     )
 
 
+def box_text(votes):
+    """Return a Permission dApp box: `votes`, five more numbers, and their document."""
+    document = (votes * MICRO).to_bytes(8, "big") + b"\x01"
+    return base64.b64encode(votes.to_bytes(8, "big") + bytes(40) + document).decode()
+
+
 class Deployment:
     """Permission dApp and Voting dApp deployed to localnet by one admin."""
 
@@ -127,10 +133,13 @@ class Deployment:
         self.admin = _account(algorand, algo=100)
         self.parameters = _parameters(self.admin)
 
-        approval, clear = _programs(self.algod, PERMISSION_ARTIFACTS, "PermissionDApp")
-        self.permission_contract = Contract.undictify(
-            read_json(PERMISSION_ARTIFACTS / "PermissionDApp.arc56.json")
+        permission = read_json(PERMISSION_ARTIFACTS / "PermissionDApp.arc56.json")
+        # compiled with no writer: only the creator can write
+        approval, clear = (
+            base64.b64decode(permission["byteCode"][name])
+            for name in ("approval", "clear")
         )
+        self.permission_contract = Contract.undictify(permission)
         self.permission_id = _send(
             self.algod,
             transaction.ApplicationCreateTxn(
@@ -182,7 +191,7 @@ class Deployment:
                 signer=self.parameters["signer"],
                 method_args=[
                     box_name,
-                    base64.b64encode(votes.to_bytes(8, "big") + bytes(40)).decode(),
+                    box_text(votes),
                 ],
                 boxes=[(self.permission_id, box_name)],
             )
@@ -234,7 +243,7 @@ def _set_votes(deployment, account, votes):
         signer=deployment.parameters["signer"],
         method_args=[
             box_name,
-            base64.b64encode(votes.to_bytes(8, "big") + bytes(40)).decode(),
+            box_text(votes),
         ],
         boxes=[(deployment.permission_id, box_name)],
     )

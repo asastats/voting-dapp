@@ -119,6 +119,14 @@ integration tests deploy it so that the inner call runs against the real
 program, and so that this repository's CI needs no other checkout. Refresh the
 copy whenever the Permission dApp is recompiled.
 
+2026-12-24. Refreshed: the Permission dApp's commit "Contract: votes are always what the documents give,
+nobody can delete the dApp". The copy before was from before the writer key. Only the ARC-56 file is kept:
+its `byteCode` is the program compiled without a writer, and the TEAL can't be compiled any more without
+filling `TMPL_WRITER`. That program refuses votes without documents, so the tests' boxes have one
+(`box_text`), the Testnet test's too: its old box is refused once Testnet's app `750094865` has the new
+program. The older program takes such boxes as well. A box above 2^64 / 10^6 votes (V5) can't exist
+any more; the check in `max_votes` stays.
+
 ---
 
 ## dapp/requirements.txt

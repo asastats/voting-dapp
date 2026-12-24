@@ -57,6 +57,12 @@ def _wait_for_round(client, target_round):
         last_round = client.status_after_block(last_round)["last-round"]
 
 
+def box_text(votes):
+    """Return a Permission dApp box: `votes`, five more numbers, and their document."""
+    document = (votes * MICRO).to_bytes(8, "big") + b"\x01"
+    return base64.b64encode(votes.to_bytes(8, "big") + bytes(40) + document).decode()
+
+
 def _permission_call(client, permission_id, admin, method, seat, *args):
     """Call the Permission dApp's box `method` for `seat` as its creator."""
     contract = Contract.undictify(
@@ -103,7 +109,7 @@ class TestIntegrationTestnet:
             admin,
             "write_box",
             seat,
-            base64.b64encode(SEAT_VOTES.to_bytes(8, "big") + bytes(40)).decode(),
+            box_text(SEAT_VOTES),
         )
         try:
             start_round = client.status()["last-round"] + LEAD_ROUNDS
