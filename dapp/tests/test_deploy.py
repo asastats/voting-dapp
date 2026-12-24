@@ -2,6 +2,7 @@
 
 import json
 
+import pytest
 from algosdk.account import generate_account
 from algosdk.atomic_transaction_composer import AccountTransactionSigner
 from algosdk.logic import get_application_address
@@ -31,6 +32,7 @@ class TestDeploy:
         mocker.patch("dapp.deploy.environment_variables", return_value={})
         client = mocker.patch("dapp.deploy.algod_client").return_value
         parameters = mocker.patch("dapp.deploy.admin_parameters").return_value
+        mocked_keys = mocker.patch("dapp.deploy.check_separate_keys")
         mocked_create = mocker.patch(
             "dapp.deploy.create_app", return_value=(505, "genesis")
         )
@@ -39,12 +41,57 @@ class TestDeploy:
 
         assert returned == 505
         mocked_create.assert_called_once_with(
-            client, parameters, b"app", b"cle", mocker.ANY, 3647489997
+            client,
+            parameters,
+            b"app",
+            b"cle",
+            mocker.ANY,
+            3647489997,
+            1,
+            150_000,
+            30_000,
+        )
+        mocked_keys.assert_called_once_with(
+            client, parameters.__getitem__.return_value, 3647489997
         )
         assert json.loads((tmp_path / "VotingDApp.arc56.json").read_text()) == {
             **specification,
             "networks": {"genesis": {"appID": 505}},
         }
+
+    def test_deploy_deploy_app_on_testnet_may_share_the_key(self, mocker, tmp_path):
+        (tmp_path / "VotingDApp.arc56.json").write_text("{}")
+        mocker.patch("dapp.deploy.ARTIFACTS", tmp_path)
+        for name in ("environment_variables", "algod_client", "admin_parameters"):
+            mocker.patch(f"dapp.deploy.{name}")
+        mocker.patch("dapp.deploy.program_bytes", return_value=(b"a", b"c"))
+        mocked_keys = mocker.patch("dapp.deploy.check_separate_keys")
+        mocker.patch("dapp.deploy.create_app", return_value=(7, "genesis"))
+        assert deploy.deploy_app() == 7
+        mocked_keys.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "admin_key,creator_key,refused",
+        [
+            (None, None, False),
+            ("COLD", None, False),
+            ("CREATOR", None, True),
+            (None, "ADMIN", True),
+            ("COLD", "COLD", True),
+        ],
+    )
+    def test_deploy_check_separate_keys(self, mocker, admin_key, creator_key, refused):
+        keys = {"ADMIN": admin_key, "CREATOR": creator_key}
+        client = mocker.MagicMock()
+        client.application_info.return_value = {"params": {"creator": "CREATOR"}}
+        client.account_info.side_effect = lambda address: (
+            {"auth-addr": keys[address]} if keys[address] else {}
+        )
+        if not refused:
+            deploy.check_separate_keys(client, "ADMIN", 9)
+            return
+        with pytest.raises(ValueError, match="signs with the same key"):
+            deploy.check_separate_keys(client, "ADMIN", 9)
 
     def test_deploy_fund_app_pays_the_application_account(self, mocker):
         private_key, address = generate_account()

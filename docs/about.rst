@@ -76,7 +76,7 @@ Voting session
    * - After the end round: write each voter's lowest amount, correct it during the review
      - `set_final`
      - admin
-   * - From the seal round: seal with the hash of the published final file
+   * - From the seal round, and the shortest review after the last amount written: seal with the hash of the published final file
      - `seal_final`
      - admin
    * - Record the result
@@ -86,12 +86,16 @@ Voting session
 A session passes when the turnout reaches the quorum and the leading option other than
 Abstain has more than `threshold_num / threshold_den` of the turnout without Abstain.
 
+The shortest voting and the shortest review are fixed when the application is created.
+Session numbers follow those of earlier applications, which stay readable. The
+application can't be deleted.
+
 
 Boxes and events
 ^^^^^^^^^^^^^^^^
 
 The session box is named by `s` followed by the session identifier (8 bytes) and
-holds 196 bytes. A ballot box is named by `v` followed by the session identifier
+holds 204 bytes. A ballot box is named by `v` followed by the session identifier
 and the seat's public key (32 bytes), holds 26 bytes and is created by the seat's
 first vote. The fields are those of :class:`dapp.contract.Session` and
 :class:`dapp.contract.Ballot`.

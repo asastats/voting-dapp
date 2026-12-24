@@ -290,3 +290,40 @@ session.
   ARC-56 file's bytes rather than what a node compiled. **CI** compares that file too.
 - **`set_final`'s `>` (V11)** has a unit test: with `>=` a vote after a write in the end
   round would leave the seat's weight in the totals twice.
+
+---
+
+## The contract for session 2 (2026-12-10)
+
+Audit fixes that need a new application. Not to be merged or deployed before session 1
+(app 3807180709) is closed. Numbers are the audit's.
+
+- **`seal_final` waits (V3).** `set_final` stores its round in the session
+  (`written_round`, box 196 -> 204 bytes, session box 84,500 -> 87,700 microAlgo) and the
+  seal needs `min_review` rounds after it. Before, one group could write new amounts and
+  seal them in the same round, after the review. Every write restarts the wait, so the
+  admin can delay the seal; only the admin can, and only before sealing.
+- **Shortest voting and review (V6).** Fixed at creation, no method changes them.
+  `SHORTEST_ROUNDS`: mainnet 150,000 / 30,000 rounds, about 5 days and 1 day at 2.8 s a
+  round (session 1: 212,751 and 60,786). Testnet 5 / 2, for the tests. These are
+  proposals for the DAO. There is no deadline by which the admin has to seal: what
+  happens to an abandoned session isn't decided.
+- **`max_votes` × `MICRO` (V5)** overflowed for a Permission dApp box above 2^64 / 10^6
+  votes; that seat could not be weighed, so the session could not be sealed. It compares
+  after a division now.
+- **No `delete_application` (V7).** A deleted app takes the record with it.
+  `update_application` stays: whether the DAO wants it isn't decided.
+- **Numbers go on.** `sessions_before` starts `session_count` at 1, so session 2 is
+  session 2 for the website's addresses, the documents' folders and the job.
+  `decode_session` takes the old 196-byte box too; `voting_dapp_id(network, session_id)`
+  returns the earlier app for session 1, and the tally expects the earlier program there.
+- **`deploy` on mainnet refuses an admin who signs with the key of the Permission dApp's
+  creator**, rekeyed accounts included.
+- The ARC-56 compile empties `networks`; put the committed entry back.
+
+**Testnet rehearsal (2026-12-10).** App 781319850, session 2: created, voted, weighed, corrected after the seal
+round, sealed, finalized and tallied; early and late votes, a too short session, amounts changed in the sealing group
+and a deletion were all refused. Session 1 in app 777468304 still reads and tallies.
+
+**Merged 2026-12-24,** after session 1 closed (2026-12-23). A fresh compile equals the committed TEAL and testnet app
+781319850 runs the same program (sha256 `79dcbebd…`); the audit's 19 attack tests give the expected results.

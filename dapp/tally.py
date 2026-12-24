@@ -6,11 +6,14 @@ Run from the repository's root, e.g.
 
 import argparse
 import base64
+import hashlib
 import sys
 
 from algosdk.encoding import checksum, encode_address
 
 from .configuration import (
+    EARLIER_PROGRAM,
+    EARLIER_SESSIONS,
     HOLDINGS_NETWORK,
     MICRO,
     NOT_VOTED,
@@ -221,7 +224,12 @@ def _check_history(session_id, session, history, problems, notes):
         lambda c: c["args"][:2] == [SET_FINAL_SELECTOR, identifier]
         and c["on_completion"] == "noop"
     )
-    if written and max(written) >= session["seal_round"]:
+    if session["written_round"] >= session["seal_round"]:
+        notes.append(
+            f"Amounts were written in round {session['written_round']}, after the seal "
+            "round; the contract started the review again"
+        )
+    elif written and max(written) >= session["seal_round"]:
         problems.append(
             f"Amounts were written in round {max(written)}, after the review ended in "
             f"round {session['seal_round']}"
@@ -467,7 +475,9 @@ def tally_session(
 
 # # COMMAND
 def _runs_this_program(client, app_id):
-    """Return True if the app's programs are those compiled into the ARC-56 file.
+    """Return True if the app's programs are the expected ones.
+
+    Those compiled into the ARC-56 file, or the earlier one for an earlier app.
 
     :param client: Algorand Node client instance
     :type client: :class:`AlgodClient`
@@ -476,6 +486,10 @@ def _runs_this_program(client, app_id):
     :return: Boolean
     """
     params = client.application_info(app_id)["params"]
+    if any(app_id in sessions.values() for sessions in EARLIER_SESSIONS.values()):
+        program = base64.b64decode(params["approval-program"])
+        return hashlib.sha256(program).hexdigest() == EARLIER_PROGRAM
+
     return program_bytes(read_json(ARTIFACTS / f"{DAPP_NAME}.arc56.json")) == tuple(
         base64.b64decode(params[f"{name}-program"])
         for name in ("approval", "clear-state")
@@ -504,7 +518,7 @@ def tally(network, session_id, final=None, proposal=None, clients=None):
             algod_client(env, network),
             indexer_client(env, network),
             indexer_client(env, HOLDINGS_NETWORK),
-            voting_dapp_id(network=network),
+            voting_dapp_id(network=network, session_id=session_id),
             permission_dapp_id(network=network),
         )
     algod, indexer, holdings_indexer, app_id, permission_id = clients

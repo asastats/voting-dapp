@@ -17,6 +17,7 @@ from algosdk.atomic_transaction_composer import (
 from algosdk.encoding import decode_address
 from algosdk.error import AlgodHTTPError
 
+from dapp.configuration import SHORTEST_ROUNDS
 from dapp.deploy import algod_client
 from dapp.helpers import (
     admin_parameters,
@@ -141,6 +142,9 @@ class TestIntegrationTestnet:
                 "weight": SEAT_ELIGIBLE,
                 "weighed": True,
             }
+            session = session_values(client, app_id, session_id)
+            shortest_review = SHORTEST_ROUNDS["testnet"][1]
+            _wait_for_round(client, session["written_round"] + shortest_review)
             seal_final(client, app_id, admin, session_id, b"\x02" * 32)
             finalize(client, app_id, seat_parameters, session_id)
             session = session_values(client, app_id, session_id)

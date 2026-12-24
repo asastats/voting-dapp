@@ -30,27 +30,31 @@ from .network import (
 )
 
 
-def _reader(network):
+def _reader(network, session_id=None):
     """Return client and application ID for `network`; needs no key.
 
     :param network: network to connect to (e.g., "testnet")
     :type network: str
+    :param session_id: voting session identifier, None for the current dApp
+    :type session_id: int
     :return: two-tuple
     """
     return algod_client(environment_variables(), network), voting_dapp_id(
-        network=network
+        network=network, session_id=session_id
     )
 
 
-def _connection(network):
+def _connection(network, session_id=None):
     """Return client, application ID and admin parameters for `network`.
 
     :param network: network to connect to (e.g., "testnet")
     :type network: str
+    :param session_id: voting session identifier, None for the current dApp
+    :type session_id: int
     :return: three-tuple
     """
     return (
-        *_reader(network),
+        *_reader(network, session_id),
         admin_parameters(environment_variables(), network=network),
     )
 
@@ -92,7 +96,7 @@ def _checked_final(network, session_id, final_file):
     :type final_file: str
     :return: tuple
     """
-    client, app_id, parameters = _connection(network)
+    client, app_id, parameters = _connection(network, session_id)
     session = session_values(client, app_id, session_id)
     if session is None:
         raise ValueError("There is no such session!")
@@ -177,7 +181,7 @@ def close(network, session_id):
     :param session_id: voting session identifier
     :type session_id: int
     """
-    client, app_id, parameters = _connection(network)
+    client, app_id, parameters = _connection(network, session_id)
     finalize(client, app_id, parameters, session_id)
     show(network, session_id)
 
@@ -227,7 +231,7 @@ def period(network, session_id, so_far=False):
     :type so_far: bool
     :return: two-tuple
     """
-    client, app_id = _reader(network)
+    client, app_id = _reader(network, session_id)
     session = session_values(client, app_id, session_id)
     if session is None:
         raise ValueError("There is no such session!")
@@ -286,7 +290,7 @@ def show(network, session_id):
     :var session: session's values
     :type session: dict
     """
-    client, app_id = _reader(network)
+    client, app_id = _reader(network, session_id)
     session = session_values(client, app_id, session_id)
     if session is None:
         print("There is no such session!")

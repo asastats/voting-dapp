@@ -33,7 +33,7 @@ def context():
 @pytest.fixture()
 def contract(context):
     contract = VotingDApp()
-    contract.create_application(UInt64(77))
+    contract.create_application(UInt64(77), UInt64(0), UInt64(5), UInt64(4))
     return contract
 
 
@@ -131,27 +131,25 @@ class TestVotingDAppLifecycle:
         assert contract.permission_app_id == 77
         assert contract.admin == context.default_sender
         assert contract.session_count == 0
+        assert (contract.min_voting, contract.min_review) == (5, 4)
+
+    def test_voting_dapp_create_application_continues_the_numbers(self, context):
+        contract = VotingDApp()
+        contract.create_application(UInt64(77), UInt64(1), UInt64(5), UInt64(4))
+        assert _create_session(contract) == 2
 
     def test_voting_dapp_create_application_requires_permission_app(self, context):
         with pytest.raises(AssertionError, match="Permission dApp ID is required"):
-            VotingDApp().create_application(UInt64(0))
+            VotingDApp().create_application(*(UInt64(0) for _ in range(4)))
 
-    @pytest.mark.parametrize(
-        "method,action",
-        [
-            ("update_application", algopy.OnCompleteAction.UpdateApplication),
-            ("delete_application", algopy.OnCompleteAction.DeleteApplication),
-        ],
-    )
-    def test_voting_dapp_update_and_delete_by_admin_only(
-        self, context, contract, method, action
-    ):
+    def test_voting_dapp_update_by_admin_only(self, context, contract):
+        action = algopy.OnCompleteAction.UpdateApplication
         with _as(context, context.default_sender, on_completion=action):
-            getattr(contract, method)()
+            contract.update_application()
 
         with pytest.raises(AssertionError, match="Only admin can"):
             with _as(context, context.any.account(), on_completion=action):
-                getattr(contract, method)()
+                contract.update_application()
 
 
 class TestVotingDAppCreateSession:
@@ -178,7 +176,8 @@ class TestVotingDAppCreateSession:
         assert session.voters_count == 0
         assert session.weighed_count == 0
         assert session.totals.bytes == bytes(64)
-        assert len(session.bytes) == 196
+        assert session.written_round == 0
+        assert len(session.bytes) == 204
 
     def test_voting_dapp_create_session_increments_identifier(self, contract):
         assert _create_session(contract) == 1
@@ -199,6 +198,8 @@ class TestVotingDAppCreateSession:
             ({"start_round": 10}, "Start round must be in the future"),
             ({"end_round": START_ROUND}, "End must follow the start"),
             ({"seal_round": END_ROUND}, "Seal round must follow the end"),
+            ({"end_round": START_ROUND + 4}, "Voting is too short"),
+            ({"seal_round": END_ROUND + 3}, "Review is too short"),
             ({"options_count": 9}, "At most eight options are allowed"),
             ({"abstain": 3}, "Abstain must be one of the options"),
             ({"options_count": 2, "abstain": 1}, "At least two options besides"),
@@ -214,6 +215,14 @@ class TestVotingDAppCreateSession:
     ):
         with pytest.raises(AssertionError, match=message):
             _create_session(contract, **overrides)
+
+    def test_voting_dapp_create_session_takes_the_limits(self, contract):
+        overrides = {"options_count": 8, "threshold_num": 999, "threshold_den": 1000}
+        assert _create_session(contract, **overrides) == 1
+
+    def test_voting_dapp_create_session_of_the_shortest_length(self, contract):
+        rounds = {"end_round": START_ROUND + 5, "seal_round": START_ROUND + 9}
+        assert _create_session(contract, **rounds) == 1
 
 
 class TestVotingDAppVote:
@@ -285,8 +294,8 @@ class TestVotingDAppVote:
                 contract.vote(voting, UInt64(0))
 
     def test_voting_dapp_vote_fails_when_sealed(self, context, contract, seats, ended):
-        context.ledger.patch_global_fields(round=SEAL_ROUND)
         _set_final(contract, ended, {seats[0]: 1, seats[1]: 1})
+        context.ledger.patch_global_fields(round=SEAL_ROUND)
         contract.seal_final(ended, Hash.from_bytes(FINAL_HASH))
         with pytest.raises(AssertionError, match="Session is not open for voting"):
             with _as(context, seats[0]):
@@ -425,6 +434,50 @@ class TestVotingDAppSealFinal:
         with pytest.raises(AssertionError, match="Every voter needs a final amount"):
             contract.seal_final(ended, Hash.from_bytes(FINAL_HASH))
 
+    @pytest.mark.parametrize("late,sealed", [(3, False), (4, True)])
+    def test_voting_dapp_seal_final_waits_after_the_last_write(
+        self, context, contract, seats, ended, late, sealed
+    ):
+        _set_final(contract, ended, {seats[0]: 1, seats[1]: 1})
+        context.ledger.patch_global_fields(round=SEAL_ROUND)
+        _set_final(contract, ended, {seats[0]: 2})
+        assert _session(context, contract).written_round == SEAL_ROUND
+
+        context.ledger.patch_global_fields(round=SEAL_ROUND + late)
+        if sealed:
+            contract.seal_final(ended, Hash.from_bytes(FINAL_HASH))
+            return
+        with pytest.raises(AssertionError, match="are still under review"):
+            contract.seal_final(ended, Hash.from_bytes(FINAL_HASH))
+
+    @pytest.mark.parametrize("votes", [2**64 // MICRO + 1, 2**64 - 1])
+    def test_voting_dapp_set_final_weighs_any_number_of_votes(
+        self, context, contract, mocker, voting, votes
+    ):
+        seat = context.any.account()
+        mocker.patch.object(contract, "_max_votes", return_value=UInt64(votes))
+        with _as(context, seat):
+            contract.vote(voting, UInt64(0))
+        context.ledger.patch_global_fields(round=END_ROUND + 1)
+        _set_final(contract, voting, {seat: 7 * MICRO})
+        assert _ballot(context, contract, seat).weight == 7 * MICRO
+
+    @pytest.mark.parametrize(
+        "amount,weight",
+        [
+            (3 * MICRO - 1, 3 * MICRO - 1),
+            (3 * MICRO, 3 * MICRO),
+            (3 * MICRO + 1, 3 * MICRO),
+            (2**64 - 1, 3 * MICRO),
+            (0, 0),
+        ],
+    )
+    def test_voting_dapp_set_final_takes_the_lower(
+        self, context, contract, seats, ended, amount, weight
+    ):
+        _set_final(contract, ended, {seats[1]: amount})
+        assert _ballot(context, contract, seats[1]).weight == weight
+
     def test_voting_dapp_seal_final_fails_when_sealed(self, context, contract, voting):
         context.ledger.patch_global_fields(round=SEAL_ROUND)
         contract.seal_final(voting, Hash.from_bytes(FINAL_HASH))
@@ -445,13 +498,14 @@ class TestVotingDAppFinalize:
             with _as(context, seat):
                 contract.vote(session_id, UInt64(option))
 
-        context.ledger.patch_global_fields(round=SEAL_ROUND)
+        context.ledger.patch_global_fields(round=END_ROUND + 1)
         if votes:
             _set_final(
                 contract,
                 session_id,
                 {seat: weight for seat, (_, weight) in zip(seats, votes)},
             )
+        context.ledger.patch_global_fields(round=SEAL_ROUND)
         contract.seal_final(session_id, Hash.from_bytes(FINAL_HASH))
         return session_id
 
@@ -472,6 +526,11 @@ class TestVotingDAppFinalize:
         assert log[4:] == (
             (1).to_bytes(8, "big") + b"\x02\x01" + (100).to_bytes(8, "big")
         )
+
+    def test_voting_dapp_finalize_a_tie_passes_nothing(self, context, contract, mocker):
+        session_id = self._sealed(context, contract, mocker, [(0, 40), (1, 40)])
+        session = self._finalize(context, contract, session_id)
+        assert session.status == STATUS_FAILED
 
     def test_voting_dapp_finalize_abstain_cannot_win(self, context, contract, mocker):
         session_id = self._sealed(

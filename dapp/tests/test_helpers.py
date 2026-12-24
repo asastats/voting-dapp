@@ -29,6 +29,7 @@ def _session_bytes(options_count=3):
         + (4).to_bytes(8, "big")
         + (3).to_bytes(8, "big")
         + b"".join(value.to_bytes(8, "big") for value in (11, 12, 13, 0, 0, 0, 0, 0))
+        + (37).to_bytes(8, "big")
     )
 
 
@@ -60,7 +61,13 @@ class TestHelpersBoxes:
             "voters_count": 4,
             "weighed_count": 3,
             "totals": [11, 12, 13],
+            "written_round": 37,
         }
+
+    def test_helpers_decode_session_of_an_earlier_application(self):
+        session = helpers.decode_session(_session_bytes()[:196])
+        assert session["written_round"] == 0
+        assert session["totals"] == [11, 12, 13]
 
     @pytest.mark.parametrize("flag,weighed", [(b"\x80", True), (b"\x00", False)])
     def test_helpers_decode_ballot(self, flag, weighed):
@@ -233,6 +240,8 @@ class TestHelpersHelpers:
         mocker.patch("dapp.helpers.VOTING_APP_ID_TESTNET", 22)
         assert helpers.voting_dapp_id() == 22
         assert helpers.voting_dapp_id(network="mainnet") == 11
+        assert helpers.voting_dapp_id(network="mainnet", session_id=2) == 11
+        assert helpers.voting_dapp_id(network="mainnet", session_id=1) == 3807180709
 
     def test_helpers_voting_dapp_id_raises_when_not_deployed(self, mocker):
         mocker.patch("dapp.helpers.VOTING_APP_ID_TESTNET", None)

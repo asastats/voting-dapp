@@ -4,6 +4,7 @@ A whole session is tallied against localnet in `test_integration`.
 """
 
 import base64
+import hashlib
 import json
 
 import pytest
@@ -56,6 +57,7 @@ def _session(**kwargs):
         "voters_count": 2,
         "weighed_count": 2,
         "totals": [4 * MICRO, 3 * MICRO, 0],
+        "written_round": 0,
     }
     session.update(kwargs)
     return session
@@ -216,6 +218,15 @@ class TestTallyEvents:
         assert tally.voted_events(indexer, 5, 1, 2) == []
         indexer.search_transactions.assert_called_once()
 
+    def test_tally_session_notes_late_amounts_reviewed_again(self):
+        mine = [tally.SET_FINAL_SELECTOR, (1).to_bytes(8, "big"), b"seats"]
+        report = _run(
+            session=_session(written_round=131),
+            history=[CREATED, _call(131, args=mine)],
+        )
+        assert report["problems"] == []
+        assert any("started the review again" in note for note in report["notes"])
+
 
 class TestTallyHistory:
     """Testing class for reading the dApp's calls and program."""
@@ -262,6 +273,13 @@ class TestTallyHistory:
         client = mocker.MagicMock()
         client.application_info.return_value = {"params": params}
         assert tally._runs_this_program(client, 5) is (change is None)
+
+    @pytest.mark.parametrize("program,same", [("YXBw", True), ("eHh4", False)])
+    def test_tally_runs_this_program_of_an_earlier_app(self, mocker, program, same):
+        mocker.patch("dapp.tally.EARLIER_PROGRAM", hashlib.sha256(b"app").hexdigest())
+        client = mocker.MagicMock()
+        client.application_info.return_value = {"params": {"approval-program": program}}
+        assert tally._runs_this_program(client, 3807180709) is same
 
 
 class TestTallyContractResult:

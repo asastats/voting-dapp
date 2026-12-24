@@ -47,6 +47,7 @@ class Session(arc4.Struct):
     voters_count: arc4.UInt64
     weighed_count: arc4.UInt64
     totals: Totals
+    written_round: arc4.UInt64
 
 
 class BallotKey(arc4.Struct):
@@ -91,31 +92,41 @@ class VotingDApp(ARC4Contract):
         self.permission_app_id = UInt64(0)
         self.admin = Account()
         self.session_count = UInt64(0)
+        self.min_voting = UInt64(0)
+        self.min_review = UInt64(0)
         self.sessions = BoxMap(UInt64, Session, key_prefix=b"s")
         self.ballots = BoxMap(BallotKey, Ballot, key_prefix=b"v")
 
     # # LIFECYCLE
     @arc4.abimethod(create="require")
-    def create_application(self, permission_app_id: UInt64) -> None:
+    def create_application(
+        self,
+        permission_app_id: UInt64,
+        sessions_before: UInt64,
+        min_voting: UInt64,
+        min_review: UInt64,
+    ) -> None:
         """
         Create the application and make the sender its admin.
 
         Args:
             permission_app_id: The Permission dApp whose `votes_of` caps weights
+            sessions_before: The number of sessions held in earlier applications
+            min_voting: The fewest rounds from a session's start to its end
+            min_review: The fewest rounds from the end, and from the last final
+                amount written, to the seal
         """
         assert permission_app_id > 0, "Permission dApp ID is required"
         self.permission_app_id = permission_app_id
         self.admin = Txn.sender
+        self.session_count = sessions_before
+        self.min_voting = min_voting
+        self.min_review = min_review
 
     @arc4.baremethod(allow_actions=["UpdateApplication"])
     def update_application(self) -> None:
         """Allow only the admin to update the application."""
         assert Txn.sender == self.admin, "Only admin can update application"
-
-    @arc4.baremethod(allow_actions=["DeleteApplication"])
-    def delete_application(self) -> None:
-        """Allow only the admin to delete the application."""
-        assert Txn.sender == self.admin, "Only admin can delete application"
 
     # # SESSION
     @arc4.abimethod
@@ -152,6 +163,8 @@ class VotingDApp(ARC4Contract):
         assert Global.round < start_round, "Start round must be in the future"
         assert start_round < end_round, "End must follow the start"
         assert end_round < seal_round, "Seal round must follow the end"
+        assert end_round - start_round >= self.min_voting, "Voting is too short"
+        assert seal_round - end_round >= self.min_review, "Review is too short"
         assert options_count <= MAX_OPTIONS, "At most eight options are allowed"
         decisive = options_count
         if abstain != NOT_VOTED:
@@ -182,6 +195,7 @@ class VotingDApp(ARC4Contract):
             voters_count=arc4.UInt64(0),
             weighed_count=arc4.UInt64(0),
             totals=Totals.from_bytes(op.bzero(64)),
+            written_round=arc4.UInt64(0),
         )
         return session_id
 
@@ -237,6 +251,8 @@ class VotingDApp(ARC4Contract):
         """
         Write or correct the lowest ASASTATS voters held while voting, before the seal.
 
+        Every call starts the shortest review again.
+
         Args:
             session_id: The ended session
             seats: The seat addresses of voters
@@ -261,9 +277,11 @@ class VotingDApp(ARC4Contract):
                     session.weighed_count.as_uint64() + 1
                 )
 
-            weight = ballot.max_votes.as_uint64() * MICRO
-            if amounts[index].as_uint64() < weight:
-                weight = amounts[index].as_uint64()
+            # divides first: votes × MICRO could overflow and block the seal
+            weight = amounts[index].as_uint64()
+            max_votes = ballot.max_votes.as_uint64()
+            if weight // MICRO >= max_votes:
+                weight = max_votes * MICRO
             session.totals[option] = arc4.UInt64(total + weight)
 
             ballot.eligible = amounts[index]
@@ -271,6 +289,7 @@ class VotingDApp(ARC4Contract):
             ballot.weighed = arc4.Bool(True)
             self.ballots[key] = ballot.copy()
 
+        session.written_round = arc4.UInt64(Global.round)
         self.sessions[session_id] = session.copy()
 
     @arc4.abimethod
@@ -286,6 +305,9 @@ class VotingDApp(ARC4Contract):
         session = self._session(session_id)
         assert session.status == STATUS_OPEN, "Final amounts are sealed"
         assert Global.round >= session.seal_round, "Seal round not reached"
+        assert (
+            Global.round >= session.written_round.as_uint64() + self.min_review
+        ), "Last final amounts are still under review"
         assert (
             session.weighed_count == session.voters_count
         ), "Every voter needs a final amount"

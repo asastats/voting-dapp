@@ -17,6 +17,7 @@ from dotenv import load_dotenv
 
 from .configuration import (
     BALLOT_LAYOUT,
+    EARLIER_SESSIONS,
     PERMISSION_APP_ID,
     PERMISSION_APP_ID_TESTNET,
     SESSION_LAYOUT,
@@ -89,6 +90,8 @@ def decode_session(data):
     :type data: bytes
     :return: dict
     """
+    if len(data) == 196:  # a session of an earlier application, without written_round
+        data += bytes(8)
     session = _decode(data, SESSION_LAYOUT)
     session["totals"] = session["totals"][: session["options_count"]]
     return session
@@ -296,15 +299,21 @@ def read_json(filename):
     return {}
 
 
-def voting_dapp_id(network="testnet"):
-    """Return Voting dApp identifier for provided `network`.
+def voting_dapp_id(network="testnet", session_id=None):
+    """Return identifier of the Voting dApp on `network` holding `session_id`.
 
     :param network: network to return the identifier for (e.g., "testnet")
     :type network: str
+    :param session_id: voting session identifier, None for the current dApp
+    :type session_id: int
     :var app_id: configured application identifier
     :type app_id: int
     :return: int
     """
+    earlier = EARLIER_SESSIONS.get(network, {})
+    if session_id in earlier:
+        return earlier[session_id]
+
     app_id = VOTING_APP_ID if network == "mainnet" else VOTING_APP_ID_TESTNET
     if app_id is None:
         raise ValueError(f"Voting dApp isn't deployed on {network}!")
